@@ -457,18 +457,18 @@ body:has(.scrim) { overflow: hidden; }
   .board-page { height: auto; }
   .board-head { padding: 16px 16px 0; }
   .filters { margin: 0 -16px; padding: 0 16px; }
-  .segmented button { min-height: 34px; }
+  .segmented button { min-height: 38px; min-width: 44px; justify-content: center; }
   .list { padding: 0; overflow: visible; }
   .list-row { grid-template-columns: minmax(0, 1fr) 124px; gap: 14px; }
   .list-row .steps { grid-column: 1 / -1; grid-row: 2; }
-  .list-row .select { font-size: 16px; min-height: 38px; }
-  .job-extras > * { width: 34px; height: 34px; }
+  .list-row .select { font-size: 16px; min-height: 42px; }
+  .job-extras > * { width: 40px; height: 40px; }
   .search { flex: 1 1 100%; }
   .toolbar .select { flex: 1 1 130px; min-height: 40px; }
   .toolbar > .grow, .toolbar > .btn { display: none; }
   .toolbar .menu { display: block; }
   .toolbar .menu > .btn { width: 40px; padding: 0; }
-  .list-row .job-open { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .list-row .job-open { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .live, .toolbar .lbl, .btn kbd { display: none; }
   .board-body { padding: 14px 0 16px; }
   .board-body > :not(.columns, .welcome) { margin-left: 16px; margin-right: 16px; }
@@ -478,9 +478,17 @@ body:has(.scrim) { overflow: hidden; }
   .columns.single .cards { grid-template-columns: 1fr; }
   .input, .toolbar .select, .search .input { font-size: 16px; }
   .btn { min-height: 40px; }
-  .btn.sm { min-height: 36px; }
   .icon-btn { width: 40px; height: 40px; }
-  .icon-btn.sm { width: 34px; height: 34px; }
+  .icon-btn.sm { width: 40px; height: 40px; }
+  .btn.sm, .menu-item { min-height: 42px; }
+  .menu-item { font-size: 15px; }
+  .tag-pick { min-height: 36px; padding: 0 13px; font-size: 14px; }
+  .text-btn { padding: 11px 4px; margin: -11px -4px; }
+  .bulkbar .select { min-height: 42px; font-size: 16px; }
+  .job-actions { gap: 0; margin: -6px -8px 0 0; }
+  .job input[type="checkbox"] { width: 22px; height: 22px; }
+  .job, .btn, .icon-btn, .nav-item, .filter { touch-action: manipulation; }
+  .dialog-body { overscroll-behavior: contain; }
   .chart-grid { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: 1fr 1fr; }
   .kpi:nth-child(3) { border-left: 0; }
@@ -491,14 +499,32 @@ body:has(.scrim) { overflow: hidden; }
   .scrim.top { padding: 16px; align-items: center; }
   .dialog, .scrim.right .dialog { max-width: none; height: auto; margin: 0; max-height: 94dvh; border-width: 1px 0 0; border-radius: 22px 22px 0 0; animation-name: rise; }
   .scrim.top .dialog { max-width: 420px; border-width: 1px; border-radius: 22px; }
-  .dialog-foot .btn { flex: 1; }
+  .dialog-foot .btn { flex: 1; min-height: 44px; }
+  /* Keep clear of the notch and the home bar */
+  .topbar { height: calc(54px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+  .dialog-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .topbar, .tabbar, .content, .dialog { padding-left: max(var(--gap-l, 0px), env(safe-area-inset-left)); padding-right: max(var(--gap-r, 0px), env(safe-area-inset-right)); }
+  .topbar { --gap-l: 16px; --gap-r: 10px; }
+  .auth { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .tabbar { --gap-l: 8px; --gap-r: 8px; }
 }
 @media (max-width: 480px) {
   .form-grid { grid-template-columns: 1fr; }
   .file-row { flex-wrap: wrap; }
+  .week:nth-child(odd) .when { color: transparent; }
   .file-row > select { flex: 1 1 100%; }
   .auth-main { padding: 20px; }
   .log { flex-wrap: wrap; }
   .log time { width: 100%; padding-left: 46px; margin-top: -8px; }
+}
+/* Phone held sideways: give the height to the content */
+@media (max-width: 960px) and (max-height: 480px) {
+  .topbar { position: static; }
+  .search { flex: 1 1 240px; }
+  .toolbar .select { flex: 0 1 190px; }
+  .tabbar .nav-item { flex-direction: row; gap: 7px; min-height: 40px; font-size: 13px; }
+  .content { padding-bottom: calc(52px + env(safe-area-inset-bottom)); }
+  .dialog-head { padding-top: 8px; padding-bottom: 8px; }
+  .dialog-foot { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .spinner { animation-duration: 1.6s !important; } }

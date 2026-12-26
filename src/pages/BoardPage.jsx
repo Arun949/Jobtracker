@@ -642,6 +642,7 @@ export default function BoardPage({ view }) {
             )}
             {viewCard && (
                 <Detail
+                    onMove={moveOne}
                     card={viewCard} onClose={() => setViewCard(null)} onError={showError}
                     onEdit={() => { setViewCard(null); openEdit(viewCard); }}
                     onDelete={() => setDeleteTarget(viewCard)}
