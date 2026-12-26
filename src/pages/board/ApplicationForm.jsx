@@ -72,7 +72,7 @@ export default function ApplicationForm({ form, setForm, onSave, onClose, isEdit
 
                         <div className="field full">
                             <div className="field-head">
-                                <span className="label">Documents <span className="faint" style={{ fontWeight: 400 }}>PDF or Word, up to 3</span></span>
+                                <span className="label">Documents <span className="faint" style={{ fontWeight: 400 }}>PDF or Word</span></span>
                                 {attachmentSlots.length < 3 && <button type="button" className="btn quiet sm" onClick={addSlot}><Plus size={14} />Add document</button>}
                             </div>
                             {attachmentSlots.map((slot, i) => (

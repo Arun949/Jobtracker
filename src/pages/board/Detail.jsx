@@ -1,12 +1,12 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { normalizeUrl } from "../../utils/links";
-import { CompanyLogo, Dialog, DialogHead, Dot, Status, statusLabel } from "../../ui/parts";
+import { COLUMNS, CompanyLogo, Dialog, DialogHead, Dot, statusLabel } from "../../ui/parts";
 import { attachmentsOf, formatDate, linksOf, namesOf } from "./helpers";
 import { AttachmentTag, Tag } from "./Card";
 import Steps from "./Steps";
 
 /* Side panel with everything about one application */
-export default function Detail({ card, onEdit, onDelete, onClose, onError }) {
+export default function Detail({ card, onMove, onEdit, onDelete, onClose, onError }) {
     const attachments = attachmentsOf(card);
     const links = linksOf(card);
     const { title, sub } = namesOf(card);
@@ -15,8 +15,13 @@ export default function Detail({ card, onEdit, onDelete, onClose, onError }) {
             <DialogHead title={title} sub={sub} icon={<CompanyLogo name={card.company} links={links} size={44} />} onClose={onClose} />
             <div className="dialog-body detail">
                 <Steps card={card} />
+                <label className="field">
+                    <span className="label">Status</span>
+                    <select className="input select" value={card.status} onChange={e => onMove(card, e.target.value)}>
+                        {COLUMNS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select>
+                </label>
                 <dl className="facts">
-                    <div><dt>Status</dt><dd style={{ marginTop: 3 }}><Status status={card.status} /></dd></div>
                     <div><dt>Deadline</dt><dd>{formatDate(card.deadline)}</dd></div>
                     <div><dt>Location</dt><dd>{card.location || "—"}</dd></div>
                     <div><dt>Salary or stipend</dt><dd>{card.salary || "—"}</dd></div>
