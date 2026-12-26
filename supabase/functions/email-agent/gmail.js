@@ -13,7 +13,7 @@ export class GoogleError extends Error {
     }
 }
 
-/* Only emails that look like recruitment are ever opened. English and German wording,
+/* Only emails that look like recruitment are ever opened. English, German and French wording,
    plus the senders used by common hiring systems. Job-alert newsletters are left out. */
 export const SEARCH = [
     "-in:sent -in:drafts -in:chats",
@@ -21,8 +21,11 @@ export const SEARCH = [
     "{" + [
         'subject:(application OR applying OR applied OR interview OR assessment OR "coding challenge" OR candidate OR candidacy OR recruiting OR recruitment OR "job offer")',
         "subject:(bewerbung OR vorstellungsgespräch OR bewerbungsgespräch OR absage OR stellenangebot OR werkstudent OR praktikum)",
+        "subject:(candidature OR candidatures OR postulé OR recrutement OR entretien OR embauche OR alternance)",
         '"thank you for applying"', '"thank you for your application"', '"your application for"', '"your application to"',
         '"ihre bewerbung"', '"deine bewerbung"',
+        '"votre candidature"', '"ta candidature"',
+        "from:(recrutement OR recruitment OR recruiting)",
         "from:(greenhouse.io OR greenhouse-mail.io OR lever.co OR ashbyhq.com OR myworkday.com OR smartrecruiters.com OR personio.de OR personio.com OR workable.com OR workablemail.com OR recruitee.com OR teamtailor-mail.com OR successfactors.com OR icims.com OR softgarden.io)",
     ].join(" ") + "}",
 ].join(" ");
