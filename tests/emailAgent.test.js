@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { companyKey, groupSuggestions, matchCard, planChange, sameRole } from "../src/utils/emailAgent.js";
-import { htmlToText, parseMessage } from "../supabase/functions/email-agent/gmail.js";
+import { htmlToText, parseMessage, SEARCH } from "../supabase/functions/email-agent/gmail.js";
 import { readEmail, toSuggestion } from "../supabase/functions/email-agent/reader.js";
 import { decryptToken, encryptToken } from "../supabase/functions/email-agent/handler.js";
 
@@ -124,4 +124,29 @@ test("Gmail tokens are encrypted, and tied to one user", async () => {
     assert.equal(await decryptToken("client-secret", "user-1", stored), "1//refresh");
     await assert.rejects(decryptToken("client-secret", "user-2", stored));
     await assert.rejects(decryptToken("other", "user-1", stored));
+});
+
+/* A small stand-in for Gmail's search: does any wording in the {...} group match? */
+const words = (v) => ` ${v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const searchFinds = ({ from = "", subject = "", text = "" }) => {
+    const has = (where, term) => words(where).includes(words(term));
+    const any = SEARCH.slice(SEARCH.indexOf("{") + 1, SEARCH.lastIndexOf("}"));
+    return [...any.matchAll(/(subject|from):\(([^)]*)\)|"([^"]+)"/g)].some(([, field, terms, phrase]) => phrase
+        ? has(`${subject} ${text}`, phrase)
+        : terms.split(" OR ").some(term => has(field === "from" ? from : subject, term)));
+};
+
+test("the Gmail search finds confirmations in English, German and French", () => {
+    for (const subject of [
+        "Merci pour ta candidature I Galadrim",
+        "Wavestone | Confirmation de réception de votre candidature",
+        "Thank you for applying to Dataiku",
+        "Your Application: Junior Machine Learning Engineer – Enterprise Performance Management",
+        "Application to Graduate Programme 2027: Applied AI Engineer position confirmed",
+        "Ihre Bewerbung bei Bosch",
+    ]) assert.ok(searchFinds({ subject }), subject);
+    // Nothing useful in the subject: the text or the sender has to be enough.
+    assert.ok(searchFinds({ subject: "Merci Arunkumar", text: "Nous avons bien reçu ta candidature et l'étudions." }));
+    assert.ok(searchFinds({ subject: "Merci", from: "Recrutement Galadrim <jobs@example.com>" }));
+    assert.ok(!searchFinds({ subject: "Votre facture est disponible", from: "EDF", text: "Bonjour" }));
 });
