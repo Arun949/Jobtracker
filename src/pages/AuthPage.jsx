@@ -180,14 +180,16 @@ export default function AuthPage() {
     e.preventDefault();
     setLoading(true); reset();
 
-    const { error: err } = mode === "signin"
+    const { data, error: err } = mode === "signin"
       ? await signIn(email, password)
       : await signUp(email, password, name);
 
     setLoading(false);
     if (err) {
       setError(err.message);
-    } else if (mode === "signup") {
+    } else if (mode === "signup" && !data.session) {
+      // No session yet means this project requires email confirmation.
+      // Otherwise the user is already signed in and goes straight to the board.
       setSuccess("✉️ Check your email to confirm your account, then sign in.");
       setMode("signin");
     }

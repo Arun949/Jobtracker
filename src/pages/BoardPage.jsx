@@ -3,6 +3,9 @@ import ReactDOM from "react-dom";
 import { readSheet } from "read-excel-file/browser";
 import { supabase } from "../supabaseClient";
 import { useAuth } from "../AuthContext";
+import { openAttachment } from "../utils/attachments";
+import { buildImportRows, cardsToCSV, parseCSVText } from "../utils/importExport";
+import { firstLetter, normalizeUrl } from "../utils/links";
 
 /* ─── GLOBAL STYLES ─── */
 const GLOBAL_CSS = `
@@ -188,13 +191,13 @@ const GLOBAL_CSS = `
   .stats-right { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
 
   @media (max-width: 768px) {
-    header { padding: 16px 20px 14px !important; }
-    .header-container { flex-direction: column; align-items: stretch; gap: 16px; margin-bottom: 20px; }
+    header { position: static !important; padding: 14px 16px 12px !important; }
+    .header-container { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 12px; }
     .header-logo-wrap { justify-content: flex-start; }
-    .header-actions { flex-direction: column; align-items: stretch; gap: 12px; }
+    .header-actions { gap: 8px; }
+    .header-actions > button, .header-actions > select { flex: 1 1 auto; }
     .search-input { width: 100%; }
-    .add-btn { width: 100%; }
-    .user-info-wrap { justify-content: space-between; border-top: 1px solid rgba(99,91,255,0.08); padding-top: 12px; }
+    .user-info-wrap { justify-content: space-between; border-top: 1px solid rgba(99,91,255,0.08); padding-top: 10px; }
     
     .stats-row { justify-content: center; gap: 8px; }
     .stat-pill { padding: 6px 12px; }
@@ -203,6 +206,8 @@ const GLOBAL_CSS = `
     .stat-pill > span:last-child { font-size: 16px; }
     .stats-right { margin-left: 0; width: 100%; justify-content: space-between; margin-top: 8px; }
     .stats-right .stat-pill { flex: 1; justify-content: center; }
+
+    .toast { left: 16px; right: 16px; bottom: 16px; justify-content: space-between; }
 
     main { padding: 20px 16px 32px !important; }
     .modal-box { padding: 24px; border-radius: 20px; }
@@ -291,68 +296,6 @@ function daysLeft(deadline) {
 }
 
 /* ─── IMPORT (Excel / CSV) ─── */
-const IMPORT_FIELD_ALIASES = {
-    company: ["company", "company name", "employer"],
-    role: ["role", "position", "job title", "title"],
-    location: ["location", "city"],
-    status: ["status"],
-    deadline: ["deadline", "application deadline", "due date"],
-    salary: ["salary", "salary / stipend", "salary/stipend", "stipend"],
-    job_link: ["job link", "link", "url", "job url"],
-    notes: ["notes", "note", "comments"],
-    resume: ["resume", "resume link", "resume url", "cv"],
-    date_applied: ["date applied", "applied date", "date added", "added"],
-};
-
-function parseCSVText(text) {
-    const rows = [];
-    let row = [], field = "", inQuotes = false;
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (inQuotes) {
-            if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; }
-            else field += c;
-        } else if (c === '"') inQuotes = true;
-        else if (c === ",") { row.push(field); field = ""; }
-        else if (c === "\n" || c === "\r") {
-            if (c === "\r" && text[i + 1] === "\n") i++;
-            row.push(field); rows.push(row); row = []; field = "";
-        } else field += c;
-    }
-    if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
-    return rows.filter(r => r.length > 1 || r[0] !== "");
-}
-
-function resolveImportColumns(headerRow) {
-    const norm = headerRow.map(h => String(h ?? "").trim().toLowerCase());
-    const find = (aliases) => { const idx = norm.findIndex(h => aliases.includes(h)); return idx === -1 ? null : idx; };
-    return Object.fromEntries(Object.entries(IMPORT_FIELD_ALIASES).map(([field, aliases]) => [field, find(aliases)]));
-}
-
-const cellStr = (v) => (v === undefined || v === null ? "" : String(v).trim());
-
-function normalizeImportDate(v) {
-    if (!v) return "";
-    // Date objects from parsed Excel cells are built in UTC — read them back with UTC getters.
-    if (v instanceof Date) {
-        if (isNaN(v)) return "";
-        return `${v.getUTCFullYear()}-${String(v.getUTCMonth() + 1).padStart(2, "0")}-${String(v.getUTCDate()).padStart(2, "0")}`;
-    }
-    const s = String(v).trim();
-    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-    // Non-ISO strings (e.g. "08/15/2026") are parsed by Date() in local time —
-    // read them back with local getters, or toISOString()'s UTC conversion can shift the day.
-    const d = new Date(s);
-    return isNaN(d) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function normalizeImportStatus(v) {
-    const s = cellStr(v).toLowerCase();
-    if (!s) return "saved";
-    return COLUMNS.find(c => c.id === s || c.label.toLowerCase() === s)?.id || "saved";
-}
-
 async function parseImportFile(file) {
     const isCSV = /\.csv$/i.test(file.name);
     let headerRow, dataRows;
@@ -366,7 +309,26 @@ async function parseImportFile(file) {
     return { headerRow: headerRow || [], dataRows: dataRows || [] };
 }
 
+/* Add rows to the list, replacing any with the same id (so nothing shows twice). */
+function mergeCards(prev, incoming) {
+    const byId = new Map(incoming.map(c => [c.id, c]));
+    return [...prev.map(c => byId.get(c.id) || c), ...incoming.filter(c => !prev.some(p => p.id === c.id))];
+}
+
+const newSlots = () => [{ label: "Resume", existingUrl: "", file: null }];
+/* Fingerprint of the form, used to tell whether there are unsaved changes. */
+const formSnapshot = (form, slots, links) =>
+    JSON.stringify([form, slots.map(s => [s.label, s.existingUrl, s.file?.name]), links]);
+
 /* ─── SUB-COMPONENTS ─── */
+function AttachmentTag({ att, T, onError }) {
+    return (
+        <button type="button" className="tag"
+            style={{ background: T.tagBg, color: T.tagText, border: `1px solid ${T.tagBorder}`, cursor: "pointer", fontFamily: "inherit" }}
+            onClick={async e => { e.stopPropagation(); const err = await openAttachment(att.url); if (err) onError("❌ " + err); }}
+        >📄 {att.label}</button>
+    );
+}
 function LogoBadge({ letter, name, size = 42 }) {
     const bg = logoColor(name || letter);
     return (
@@ -377,7 +339,7 @@ function LogoBadge({ letter, name, size = 42 }) {
             display: "flex", alignItems: "center", justifyContent: "center",
             fontFamily: "'Syne', sans-serif", fontWeight: 800, fontSize: Math.round(size * 0.42), flexShrink: 0,
         }}>
-            {(letter || "?").toUpperCase()}
+            {firstLetter(letter)}
         </div>
     );
 }
@@ -396,12 +358,12 @@ function DeadlineBadge({ deadline }) {
     );
 }
 
-function Card({ card, col, onEdit, onDelete, onDragStart, dragging, T, selectMode, selected, onToggleSelect, onView }) {
+function Card({ card, col, onEdit, onDelete, onDragStart, dragging, T, selectMode, selected, onToggleSelect, onView, onDragEnd, onError }) {
     const divider = T.divider;
     return (
         <div
             className={`card${dragging ? " dragging" : ""}`}
-            draggable={!selectMode} onDragStart={() => onDragStart(card.id)}
+            draggable={!selectMode} onDragStart={() => onDragStart(card.id)} onDragEnd={onDragEnd}
             onClick={() => { if (selectMode) onToggleSelect(card.id); else onView(card); }}
             style={{
                 borderTop: `3px solid ${col.color}`, cursor: selectMode ? "pointer" : "grab",
@@ -417,7 +379,7 @@ function Card({ card, col, onEdit, onDelete, onDragStart, dragging, T, selectMod
                         style={{ width: 18, height: 18, marginTop: 2, cursor: "pointer", flexShrink: 0 }}
                     />
                 )}
-                <LogoBadge letter={card.logo || card.company?.[0]} name={card.company} />
+                <LogoBadge letter={card.company} name={card.company} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 700, fontSize: 14, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{card.company}</div>
                     <div style={{ fontSize: 12, color: "#6366f1", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: 500 }}>{card.role}</div>
@@ -456,18 +418,14 @@ function Card({ card, col, onEdit, onDelete, onDragStart, dragging, T, selectMod
                 const atts = card.attachments?.length > 0 ? card.attachments : card.resume_url ? [{ label: "Resume", url: card.resume_url }] : [];
                 return atts.length > 0 ? (
                     <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 6 }}>
-                        {atts.map((att, i) => (
-                            <a key={i} href={att.url} target="_blank" rel="noopener noreferrer" className="tag"
-                                style={{ background: T.tagBg, color: T.tagText, border: `1px solid ${T.tagBorder}`, textDecoration: "none" }}
-                                onClick={e => e.stopPropagation()}>📄 {att.label}</a>
-                        ))}
+                        {atts.map((att, i) => <AttachmentTag key={i} att={att} T={T} onError={onError} />)}
                     </div>
                 ) : null;
             })()}
 
             {/* Job links */}
             {(() => {
-                const links = card.job_links?.length > 0 ? card.job_links : card.job_link ? [card.job_link] : [];
+                const links = (card.job_links?.length > 0 ? card.job_links : card.job_link ? [card.job_link] : []).map(normalizeUrl).filter(Boolean);
                 return links.length > 0 ? (
                     <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 6 }}>
                         {links.map((link, i) => (
@@ -737,7 +695,7 @@ function Modal({ form, setForm, onSave, onClose, isEdit, saving, attachmentSlots
 
                 <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
                     <button className="cancel-btn" onClick={onClose}>Cancel</button>
-                    <button className="save-btn" onClick={() => onSave()} disabled={!form.company || !form.role || saving}>
+                    <button className="save-btn" onClick={() => onSave()} disabled={!form.company.trim() || !form.role.trim() || saving}>
                         {saving ? "⏳ Saving…" : isEdit ? "Save Changes" : "Add Application"}
                     </button>
                 </div>
@@ -771,6 +729,23 @@ function DeleteConfirm({ card, onConfirm, onCancel, saving }) {
         </div>
     );
     return ReactDOM.createPortal(content, document.body);
+}
+
+function DiscardConfirm({ onConfirm, onCancel }) {
+    return ReactDOM.createPortal(
+        <div className="delete-overlay">
+            <div className="delete-box">
+                <div style={{ fontSize: 38, marginBottom: 12 }}>📝</div>
+                <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 19, color: "#6366f1", marginBottom: 8 }}>Discard changes?</div>
+                <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 22, lineHeight: 1.6 }}>What you typed hasn't been saved.</div>
+                <div style={{ display: "flex", gap: 10 }}>
+                    <button className="cancel-btn" style={{ flex: 1 }} onClick={onConfirm}>Discard</button>
+                    <button className="save-btn" style={{ flex: 1 }} onClick={onCancel}>Keep Editing</button>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
 }
 
 function DuplicateConfirm({ company, role, onConfirm, onCancel, saving }) {
@@ -807,7 +782,7 @@ function DetailField({ label, value, color }) {
     );
 }
 
-function DetailModal({ card, col, T, onEdit, onClose }) {
+function DetailModal({ card, col, T, onEdit, onClose, onError }) {
     const atts = card.attachments?.length > 0 ? card.attachments : card.resume_url ? [{ label: "Resume", url: card.resume_url }] : [];
     const links = card.job_links?.length > 0 ? card.job_links : card.job_link ? [card.job_link] : [];
 
@@ -816,7 +791,7 @@ function DetailModal({ card, col, T, onEdit, onClose }) {
             <div className="modal-box" style={{ maxWidth: 480 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                        <LogoBadge letter={card.logo || card.company?.[0]} name={card.company} size={48} />
+                        <LogoBadge letter={card.company} name={card.company} size={48} />
                         <div style={{ minWidth: 0 }}>
                             <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 19, color: T.text, overflowWrap: "break-word" }}>{card.company}</div>
                             <div style={{ fontSize: 13, color: "#6366f1", fontWeight: 600, marginTop: 2 }}>{card.role}</div>
@@ -855,9 +830,13 @@ function DetailModal({ card, col, T, onEdit, onClose }) {
                     <div style={{ marginBottom: 18 }}>
                         <label className="label">Job Links</label>
                         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                            {links.map((l, i) => (
-                                <a key={i} href={l} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, color: "#635bff", fontWeight: 600, wordBreak: "break-all" }}>🔗 {l}</a>
-                            ))}
+                            {links.map((l, i) => {
+                                const href = normalizeUrl(l);
+                                const style = { fontSize: 12.5, fontWeight: 600, wordBreak: "break-all" };
+                                return href
+                                    ? <a key={i} href={href} target="_blank" rel="noopener noreferrer" style={{ ...style, color: "#635bff" }}>🔗 {l}</a>
+                                    : <span key={i} style={{ ...style, color: T.textSec }}>{l}</span>;
+                            })}
                         </div>
                     </div>
                 )}
@@ -866,10 +845,7 @@ function DetailModal({ card, col, T, onEdit, onClose }) {
                     <div style={{ marginBottom: 18 }}>
                         <label className="label">Documents</label>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {atts.map((a, i) => (
-                                <a key={i} href={a.url} target="_blank" rel="noopener noreferrer" className="tag"
-                                    style={{ background: T.tagBg, color: T.tagText, border: `1px solid ${T.tagBorder}`, textDecoration: "none" }}>📄 {a.label}</a>
-                            ))}
+                            {atts.map((a, i) => <AttachmentTag key={i} att={a} T={T} onError={onError} />)}
                         </div>
                     </div>
                 )}
@@ -912,7 +888,10 @@ function DetailModal({ card, col, T, onEdit, onClose }) {
 }
 
 function Toast({ message, onDone, actionLabel, onAction }) {
-    useEffect(() => { const t = setTimeout(onDone, actionLabel ? 5000 : 3000); return () => clearTimeout(t); }, [onDone, actionLabel]);
+    // Keep the latest callback in a ref so re-renders don't restart the timer.
+    const done = useRef(onDone);
+    done.current = onDone;
+    useEffect(() => { const t = setTimeout(() => done.current(), actionLabel ? 6000 : 4000); return () => clearTimeout(t); }, [actionLabel]);
     return (
         <div className="toast" style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <span>{message}</span>
@@ -1018,9 +997,10 @@ function InsightsModal({ cards, T, onClose }) {
     return ReactDOM.createPortal(content, document.body);
 }
 
-function ImportPreviewModal({ rows, skipped, onToggle, onSetAllDup, onConfirm, onCancel, importing, T }) {
+function ImportPreviewModal({ rows, skipped, dates, onSwitchDates, onToggle, onSetAllDup, onConfirm, onCancel, importing, T }) {
     const dupCount = rows.filter(r => r._dup).length;
     const includeCount = rows.filter(r => r._include).length;
+    const warningCount = rows.filter(r => r._warnings.length > 0).length;
 
     const linkBtn = (onClick, label) => (
         <button type="button" onClick={onClick} style={{
@@ -1054,6 +1034,18 @@ function ImportPreviewModal({ rows, skipped, onToggle, onSetAllDup, onConfirm, o
                     </div>
                 )}
 
+                {dates.ambiguous && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12, fontSize: 12, color: T.textSec }}>
+                        <span>Dates like 05/08/2027 are read as <strong style={{ color: T.text }}>{dates.order === "dmy" ? "day/month" : "month/day"}</strong>.</span>
+                        {linkBtn(onSwitchDates, `Use ${dates.order === "dmy" ? "month/day" : "day/month"} instead`)}
+                    </div>
+                )}
+                {warningCount > 0 && (
+                    <div style={{ marginBottom: 12, fontSize: 12, fontWeight: 600, color: "#b45309" }}>
+                        ⚠ {warningCount} row{warningCount === 1 ? " has" : "s have"} something that couldn't be read — see below.
+                    </div>
+                )}
+
                 <div style={{ maxHeight: 360, overflowY: "auto", border: `1px solid ${T.divider}`, borderRadius: 12 }}>
                     {rows.map(r => (
                         <label key={r._rowId} style={{
@@ -1067,10 +1059,13 @@ function ImportPreviewModal({ rows, skipped, onToggle, onSetAllDup, onConfirm, o
                                     {r.company} <span style={{ fontWeight: 500, color: "#6366f1" }}>— {r.role}</span>
                                 </div>
                                 <div style={{ fontSize: 11, color: "#a5b4fc", marginTop: 1 }}>
-                                    {r.location || "—"}{r.deadline ? ` · due ${r.deadline}` : ""}{r.dateApplied ? ` · applied ${r.dateApplied}` : ""}{r.resume ? " · 📎 resume" : ""}
+                                    {COLUMNS.find(c => c.id === r.status).label}{r.location ? ` · ${r.location}` : ""}{r.deadline ? ` · due ${r.deadline}` : ""}{r.dateApplied ? ` · applied ${r.dateApplied}` : ""}{r.attachments.length > 0 ? ` · 📎 ${r.attachments.length}` : ""}
                                 </div>
+                                {r._warnings.map((w, i) => (
+                                    <div key={i} style={{ fontSize: 11, color: "#b45309", marginTop: 2 }}>⚠ {w}</div>
+                                ))}
                             </div>
-                            {r._dup && <span className="tag" style={{ background: "#fef3c7", color: "#b45309", border: "1px solid #fde68a", flexShrink: 0 }}>⚠ Already exists</span>}
+                            {r._dup && <span className="tag" style={{ background: "#fef3c7", color: "#b45309", border: "1px solid #fde68a", flexShrink: 0 }}>⚠ {r._dup}</span>}
                         </label>
                     ))}
                 </div>
@@ -1120,6 +1115,15 @@ export default function BoardPage({ onOpenAdmin }) {
     const [importSkipped, setImportSkipped] = useState(0);
     const [importing, setImporting] = useState(false);
     const importInputRef = useRef(null);
+    const [importFile, setImportFile] = useState(null); // parsed sheet, kept so dates can be re-read
+    const [importDates, setImportDates] = useState({ order: "dmy", ambiguous: false });
+    const [confirmDiscard, setConfirmDiscard] = useState(false);
+    const savedSnapshot = useRef("");
+    const deletingIds = useRef(new Set()); // deletes in progress, so a refresh can't bring them back
+    const toastId = useRef(0);
+
+    const showToast = (msg) => setToast({ id: ++toastId.current, message: msg });
+    const showUndoToast = (msg, onAction) => setToast({ id: ++toastId.current, message: msg, actionLabel: "Undo", onAction });
 
     const T = {
         text:      darkMode ? "#e8e6ff" : "#1e1b4b",
@@ -1153,30 +1157,40 @@ export default function BoardPage({ onOpenAdmin }) {
     }, [darkMode]);
 
     /* ── Load cards from Supabase ── */
-    useEffect(() => {
-        if (!user) return;
-        setLoadingCards(true);
-        supabase
+    // Depend on the id, not the user object: Supabase hands us a new object each time
+    // the tab regains focus, which used to blank and reload the whole board.
+    const userId = user?.id;
+    const loadCards = useCallback(async () => {
+        const { data, error } = await supabase
             .from("internship_cards")
             .select("*")
-            .order("created_at", { ascending: true })
-            .then(({ data, error }) => {
-                if (!error) setCards(data || []);
-                setLoadingCards(false);
-            });
-    }, [user]);
+            .order("created_at", { ascending: true });
+        if (error) showToast("❌ Couldn't load your applications: " + error.message);
+        else setCards(data.filter(c => !deletingIds.current.has(c.id)));
+        setLoadingCards(false);
+    }, []);
+
+    useEffect(() => {
+        if (!userId) return;
+        setLoadingCards(true);
+        loadCards();
+        // Catch up quietly on anything missed while the tab was in the background.
+        const onVisible = () => { if (document.visibilityState === "visible") loadCards(); };
+        document.addEventListener("visibilitychange", onVisible);
+        return () => document.removeEventListener("visibilitychange", onVisible);
+    }, [userId, loadCards]);
 
     /* ── Real-time subscription ── */
     useEffect(() => {
-        if (!user) return;
+        if (!userId) return;
         const channel = supabase
             .channel("internship_cards_changes")
             .on(
                 "postgres_changes",
-                { event: "*", schema: "public", table: "internship_cards", filter: `user_id=eq.${user.id}` },
+                { event: "*", schema: "public", table: "internship_cards", filter: `user_id=eq.${userId}` },
                 (payload) => {
                     if (payload.eventType === "INSERT") {
-                        setCards(prev => [...prev, payload.new]);
+                        setCards(prev => mergeCards(prev, [payload.new]));
                     } else if (payload.eventType === "UPDATE") {
                         setCards(prev => prev.map(c => c.id === payload.new.id ? payload.new : c));
                     } else if (payload.eventType === "DELETE") {
@@ -1187,7 +1201,7 @@ export default function BoardPage({ onOpenAdmin }) {
             .subscribe();
 
         return () => supabase.removeChannel(channel);
-    }, [user]);
+    }, [userId]);
 
     /* Keep the open detail view in sync if the card changes elsewhere (e.g. another tab) */
     useEffect(() => {
@@ -1197,35 +1211,41 @@ export default function BoardPage({ onOpenAdmin }) {
         if (!latest) setViewCard(null);
     }, [cards, viewCard]);
 
-    /* Keyboard shortcuts */
+    /* Closing the form asks first if there are unsaved changes */
+    const closeForm = () => {
+        if (saving) return;
+        setDuplicateWarning(false);
+        if (formSnapshot(form, attachmentSlots, jobLinks) !== savedSnapshot.current) setConfirmDiscard(true);
+        else setShowModal(false);
+    };
+
+    /* Keyboard shortcuts (re-attached each render so they always see current state) */
     useEffect(() => {
         const fn = e => {
-            if (e.key === "Escape") { setShowModal(false); setDeleteTarget(null); setDuplicateWarning(false); setViewCard(null); }
-            // Press 'N' to open Add modal (when not typing in an input)
-            if (e.key === "n" && !e.metaKey && !e.ctrlKey && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA" && document.activeElement.tagName !== "SELECT") {
-                setForm(EMPTY_FORM); setEditCard(null); setAttachmentSlots([{ label: "Resume", existingUrl: "", file: null }]); setJobLinks([""]); setDuplicateWarning(false); setShowModal(true);
+            if (e.key === "Escape") {
+                // Close only the top-most window
+                if (confirmDiscard) setConfirmDiscard(false);
+                else if (duplicateWarning) setDuplicateWarning(false);
+                else if (deleteTarget) setDeleteTarget(null);
+                else if (showModal) closeForm();
+                else if (importRows) { if (!importing) setImportRows(null); }
+                else if (showInsights) setShowInsights(false);
+                else if (viewCard) setViewCard(null);
+                else if (selectMode) exitSelectMode();
+                return;
             }
+            // Press 'N' to open the Add form — not while typing or when a window is open
+            const busy = showModal || deleteTarget || importRows || showInsights || viewCard || selectMode;
+            const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+            if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && !busy && !typing) openAdd();
         };
         window.addEventListener("keydown", fn);
         return () => window.removeEventListener("keydown", fn);
-    }, []);
+    });
 
     /* CSV Export */
     const exportCSV = useCallback(() => {
-        const headers = ["Company", "Role", "Location", "Status", "Deadline", "Salary", "Job Link", "Job Links", "Tags", "Attachments", "Notes"];
-        const rows = cards.map(c => {
-            const links = c.job_links?.length > 0 ? c.job_links : c.job_link ? [c.job_link] : [];
-            const atts = c.attachments?.length > 0 ? c.attachments : c.resume_url ? [{ label: "Resume", url: c.resume_url }] : [];
-            return [
-                c.company, c.role, c.location || "", c.status, c.deadline || "", c.salary || "",
-                links[0] || "", links.join("; "),
-                (c.tags || []).join("; "),
-                atts.map(a => `${a.label}: ${a.url}`).join("; "),
-                c.notes || "",
-            ];
-        });
-        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const csv = [headers, ...rows].map(r => r.map(esc).join(",")).join("\n");
+        const csv = cardsToCSV(cards);
         const blob = new Blob([csv], { type: "text/csv" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a"); a.href = url;
@@ -1241,44 +1261,30 @@ export default function BoardPage({ onOpenAdmin }) {
         if (!file) return;
 
         try {
-            const { headerRow, dataRows } = await parseImportFile(file);
-            if (dataRows.length === 0) { showToast("⚠️ No rows found in file"); return; }
+            const sheet = await parseImportFile(file);
+            if (sheet.dataRows.length === 0) { showToast("⚠️ No rows found in file"); return; }
 
-            const cols = resolveImportColumns(headerRow);
-            if (cols.company === null || cols.role === null) {
+            const result = buildImportRows({ ...sheet, cards });
+            if (!result) {
                 showToast("❌ Couldn't find Company/Role columns — check the file's headers");
                 return;
             }
-
-            const existingKeys = new Set(cards.map(c => `${c.company.trim().toLowerCase()}|${c.role.trim().toLowerCase()}`));
-            const parsed = dataRows.map((row, i) => {
-                const company = cellStr(row[cols.company]);
-                const role = cellStr(row[cols.role]);
-                if (!company || !role) return null;
-                const isDup = existingKeys.has(`${company.toLowerCase()}|${role.toLowerCase()}`);
-                const resumeRaw = cols.resume !== null ? cellStr(row[cols.resume]) : "";
-                return {
-                    _rowId: i,
-                    company, role,
-                    location: cols.location !== null ? cellStr(row[cols.location]) : "",
-                    status: cols.status !== null ? normalizeImportStatus(row[cols.status]) : "saved",
-                    deadline: cols.deadline !== null ? normalizeImportDate(row[cols.deadline]) : "",
-                    salary: cols.salary !== null ? cellStr(row[cols.salary]) : "",
-                    job_link: cols.job_link !== null ? cellStr(row[cols.job_link]) : "",
-                    notes: cols.notes !== null ? cellStr(row[cols.notes]) : "",
-                    resume: resumeRaw.includes("://") ? resumeRaw : "",
-                    dateApplied: cols.date_applied !== null ? normalizeImportDate(row[cols.date_applied]) : "",
-                    _dup: isDup,
-                    _include: !isDup,
-                };
-            }).filter(Boolean);
-
-            if (parsed.length === 0) { showToast("❌ No valid rows (need Company + Role)"); return; }
-            setImportSkipped(dataRows.length - parsed.length);
-            setImportRows(parsed);
+            if (result.rows.length === 0) { showToast("❌ No valid rows (need Company + Role)"); return; }
+            setImportFile(sheet);
+            setImportDates({ order: result.dateOrder, ambiguous: result.ambiguousDates });
+            setImportSkipped(result.skipped);
+            setImportRows(result.rows);
         } catch (err) {
             showToast("❌ Couldn't read file: " + err.message);
         }
+    };
+
+    /* Re-read "05/08/2027"-style dates the other way round, keeping the ticked rows */
+    const switchImportDates = () => {
+        const order = importDates.order === "dmy" ? "mdy" : "dmy";
+        const { rows } = buildImportRows({ ...importFile, cards, dateOrder: order });
+        setImportDates(d => ({ ...d, order }));
+        setImportRows(prev => rows.map((r, i) => ({ ...r, _include: prev[i]._include })));
     };
 
     const toggleImportRow = (rowId) => setImportRows(prev => prev.map(r => r._rowId === rowId ? { ...r, _include: !r._include } : r));
@@ -1293,7 +1299,6 @@ export default function BoardPage({ onOpenAdmin }) {
             // "Date Applied" from the sheet becomes the card's created_at, so imported
             // history keeps its real date instead of showing today as "date added".
             const appliedAt = r.dateApplied ? new Date(r.dateApplied + "T12:00:00").toISOString() : now;
-            const attachments = r.resume ? [{ label: "Resume", url: r.resume }] : [];
             return {
                 company: r.company,
                 role: r.role,
@@ -1302,21 +1307,22 @@ export default function BoardPage({ onOpenAdmin }) {
                 salary: r.salary || null,
                 notes: r.notes || null,
                 status: r.status,
-                attachments,
-                job_links: r.job_link ? [r.job_link] : [],
-                resume_url: r.resume || null,
-                job_link: r.job_link || null,
-                tags: [],
+                attachments: r.attachments,
+                job_links: r.job_links,
+                resume_url: r.attachments.find(a => a.label === "Resume")?.url || null,
+                job_link: r.job_links[0] || null,
+                tags: r.tags,
                 status_history: [{ status: r.status, changed_at: appliedAt }],
-                logo: r.company[0].toUpperCase(),
+                logo: firstLetter(r.company),
                 created_at: appliedAt,
                 user_id: user.id,
             };
         });
 
-        const { error } = await supabase.from("internship_cards").insert(payloads);
+        const { data, error } = await supabase.from("internship_cards").insert(payloads).select();
         setImporting(false);
         if (error) { showToast("❌ Import failed: " + error.message); return; }
+        setCards(prev => mergeCards(prev, data));
 
         const skippedDup = importRows.length - selected.length;
         showToast(`📥 Imported ${selected.length} job${selected.length === 1 ? "" : "s"}` + (skippedDup ? ` · ${skippedDup} skipped` : ""));
@@ -1346,6 +1352,9 @@ export default function BoardPage({ onOpenAdmin }) {
     const responseRate = total ? Math.round((cards.filter(c => ["interview", "offer"].includes(c.status)).length / total) * 100) : 0;
     const statMap = Object.fromEntries(COLUMNS.map(col => [col.id, cards.filter(c => c.status === col.id).length]));
     const visibleColumns = filterStatus ? COLUMNS.filter(c => c.id === filterStatus) : COLUMNS;
+    // Bulk actions only ever touch cards that are on screen right now.
+    const visibleCards = filterStatus ? filtered.filter(c => c.status === filterStatus) : filtered;
+    const selectedCards = visibleCards.filter(c => selectedIds.has(c.id));
     const dueSoonCards = cards.filter(c => {
         if (c.status === "offer" || c.status === "rejected") return false;
         const d = daysLeft(c.deadline);
@@ -1370,36 +1379,36 @@ export default function BoardPage({ onOpenAdmin }) {
     };
 
     /* ── Open modal helpers ── */
-    const openAdd = useCallback(() => {
-        setForm(EMPTY_FORM);
-        setEditCard(null);
-        setAttachmentSlots([{ label: "Resume", existingUrl: "", file: null }]);
-        setJobLinks([""]);
+    const openForm = (cardId, nextForm, slots, links) => {
+        setForm(nextForm);
+        setEditCard(cardId);
+        setAttachmentSlots(slots);
+        setJobLinks(links);
+        savedSnapshot.current = formSnapshot(nextForm, slots, links);
         setDuplicateWarning(false);
         setShowModal(true);
-    }, []);
-
-    const openEdit = useCallback((card) => {
-        setForm({ ...card, deadline: card.deadline || "", tags: card.tags || [] });
-        setEditCard(card.id);
-        const existingAtts = card.attachments?.length > 0
-            ? card.attachments.map(a => ({ label: a.label, existingUrl: a.url, file: null }))
-            : card.resume_url
-                ? [{ label: "Resume", existingUrl: card.resume_url, file: null }]
-                : [{ label: "Resume", existingUrl: "", file: null }];
-        setAttachmentSlots(existingAtts);
-        const existingLinks = card.job_links?.length > 0
-            ? card.job_links
-            : card.job_link ? [card.job_link] : [""];
-        setJobLinks(existingLinks);
-        setShowModal(true);
-    }, []);
-    const showToast = (msg) => setToast({ message: msg });
-    const showUndoToast = (msg, onAction) => setToast({ message: msg, actionLabel: "Undo", onAction });
+    };
+    const openAdd = (status = "saved") => openForm(null, { ...EMPTY_FORM, status }, newSlots(), [""]);
+    const openEdit = (card) => {
+        const text = Object.fromEntries(["location", "deadline", "salary", "notes"].map(k => [k, card[k] || ""]));
+        const atts = card.attachments?.length > 0 ? card.attachments : card.resume_url ? [{ label: "Resume", url: card.resume_url }] : [];
+        const links = card.job_links?.length > 0 ? card.job_links : [card.job_link || ""];
+        openForm(
+            card.id,
+            { ...card, ...text, tags: card.tags || [] },
+            atts.length > 0 ? atts.map(a => ({ label: a.label, existingUrl: a.url, file: null })) : newSlots(),
+            links,
+        );
+    };
 
     /* ── CRUD: Save ── */
     const handleSave = async (force = false) => {
         if (!form.company.trim() || !form.role.trim()) return;
+
+        const typedLinks = jobLinks.map(l => l.trim()).filter(Boolean);
+        const finalJobLinks = typedLinks.map(normalizeUrl);
+        const badLink = typedLinks.find((_, i) => !finalJobLinks[i]);
+        if (badLink) { showToast(`❌ "${badLink}" isn't a web address`); return; }
 
         if (!editCard && force !== true) {
             const isDup = cards.some(c =>
@@ -1433,7 +1442,6 @@ export default function BoardPage({ onOpenAdmin }) {
             }
         }
 
-        const finalJobLinks = jobLinks.filter(l => l.trim());
         const now = new Date().toISOString();
 
         // Build status_history
@@ -1449,7 +1457,7 @@ export default function BoardPage({ onOpenAdmin }) {
             statusHistory = [{ status: form.status, changed_at: now }];
         }
 
-        const logo = form.company[0].toUpperCase();
+        const logo = firstLetter(form.company);
         const payload = {
             company: form.company.trim(),
             role: form.role.trim(),
@@ -1468,36 +1476,44 @@ export default function BoardPage({ onOpenAdmin }) {
             user_id: user.id,
         };
 
-        if (editCard) {
-            const { error } = await supabase.from("internship_cards").update(payload).eq("id", editCard);
-            if (error) { showToast("❌ Error: " + error.message); setSaving(false); return; }
-            showToast("✅ Application updated!");
-        } else {
-            const { error } = await supabase.from("internship_cards").insert([payload]);
-            if (error) { showToast("❌ Error: " + error.message); setSaving(false); return; }
-            showToast("🎉 Application added!");
-        }
+        const table = supabase.from("internship_cards");
+        const { data, error } = await (editCard ? table.update(payload).eq("id", editCard) : table.insert([payload])).select();
         setSaving(false);
-        setAttachmentSlots([{ label: "Resume", existingUrl: "", file: null }]);
-        setJobLinks([""]);
+        if (error) { showToast("❌ Error: " + error.message); return; }
+        if (data.length === 0) { showToast("❌ This application was deleted, so it couldn't be updated"); return; }
+        setCards(prev => mergeCards(prev, data));
+        showToast(editCard ? "✅ Application updated!" : "🎉 Application added!");
         setShowModal(false);
     };
 
-    /* ── CRUD: Delete (soft — 5s undo window before the row is actually deleted) ── */
-    const confirmDelete = () => {
-        const card = deleteTarget;
-        if (!card) return;
-        setDeleteTarget(null);
-        setCards(prev => prev.filter(c => c.id !== card.id));
+    /* ── CRUD: Delete ──
+       Deletes straight away, so closing the page can't bring the card back.
+       Undo puts the same row back, with its original id and dates. */
+    const removeCards = async (removed, label) => {
+        const ids = removed.map(c => c.id);
+        ids.forEach(id => deletingIds.current.add(id));
+        setCards(prev => prev.filter(c => !ids.includes(c.id)));
+        const request = supabase.from("internship_cards").delete().in("id", ids).then(({ error }) => error);
 
-        const timeoutId = setTimeout(async () => {
-            await supabase.from("internship_cards").delete().eq("id", card.id);
-        }, 5000);
-
-        showUndoToast(`🗑 Removed ${card.company}`, () => {
-            clearTimeout(timeoutId);
-            setCards(prev => prev.some(c => c.id === card.id) ? prev : [...prev, card]);
+        showUndoToast(`🗑 Removed ${label}`, async () => {
+            if (await request) return; // the delete failed, so the cards are already back
+            const { error } = await supabase.from("internship_cards").insert(removed);
+            if (error) showToast("❌ Couldn't undo: " + error.message);
+            else setCards(prev => mergeCards(prev, removed));
         });
+
+        const error = await request;
+        ids.forEach(id => deletingIds.current.delete(id));
+        if (error) {
+            setCards(prev => mergeCards(prev, removed));
+            showToast(`❌ Couldn't remove ${label}: ${error.message}`);
+        }
+    };
+
+    const confirmDelete = () => {
+        if (!deleteTarget) return;
+        setDeleteTarget(null);
+        removeCards([deleteTarget], deleteTarget.company);
     };
 
     /* ── Bulk select actions ── */
@@ -1506,61 +1522,51 @@ export default function BoardPage({ onOpenAdmin }) {
         next.has(id) ? next.delete(id) : next.add(id);
         return next;
     });
-    const selectAll = () => setSelectedIds(new Set(filtered.map(c => c.id)));
+    const selectAll = () => setSelectedIds(new Set(visibleCards.map(c => c.id)));
     const clearSelection = () => setSelectedIds(new Set());
     const exitSelectMode = () => { setSelectMode(false); setSelectedIds(new Set()); };
 
     const bulkDelete = () => {
-        const ids = [...selectedIds];
-        const removedCards = cards.filter(c => ids.includes(c.id));
-        if (removedCards.length === 0) return;
-        setCards(prev => prev.filter(c => !ids.includes(c.id)));
+        if (selectedCards.length === 0) return;
         exitSelectMode();
+        removeCards(selectedCards, `${selectedCards.length} application${selectedCards.length === 1 ? "" : "s"}`);
+    };
 
-        const timeoutId = setTimeout(async () => {
-            await supabase.from("internship_cards").delete().in("id", ids);
-        }, 5000);
-
-        showUndoToast(`🗑 Removed ${removedCards.length} application${removedCards.length === 1 ? "" : "s"}`, () => {
-            clearTimeout(timeoutId);
-            setCards(prev => {
-                const existingIds = new Set(prev.map(c => c.id));
-                return [...prev, ...removedCards.filter(c => !existingIds.has(c.id))];
-            });
+    /* ── Move cards to another column (drag & drop, or in bulk) ──
+       Shows the move immediately and puts back any card the server didn't save. */
+    const moveCards = async (targets, status) => {
+        const now = new Date().toISOString();
+        const moved = targets.map(c => {
+            const history = c.status_history?.length > 0 ? c.status_history : [{ status: c.status, changed_at: c.created_at || now }];
+            return { ...c, status, status_history: [...history, { status, changed_at: now }] };
         });
+        setCards(prev => prev.map(c => moved.find(m => m.id === c.id) || c));
+
+        const results = await Promise.all(moved.map(m =>
+            supabase.from("internship_cards").update({ status, status_history: m.status_history }).eq("id", m.id)
+        ));
+        const failed = targets.filter((_, i) => results[i].error);
+        if (failed.length > 0) {
+            setCards(prev => prev.map(c => failed.find(f => f.id === c.id) || c));
+            showToast(`❌ Couldn't move ${failed.length === 1 ? failed[0].company : `${failed.length} applications`} — check your connection and try again`);
+        }
+        return failed.length === 0;
     };
 
     const bulkMoveTo = async (status) => {
-        const ids = [...selectedIds];
-        const now = new Date().toISOString();
-        const targets = cards.filter(c => ids.includes(c.id) && c.status !== status);
-        if (targets.length === 0) { exitSelectMode(); return; }
-
-        setCards(prev => prev.map(c => {
-            const t = targets.find(x => x.id === c.id);
-            if (!t) return c;
-            const prevHistory = c.status_history?.length > 0 ? c.status_history : [{ status: c.status, changed_at: c.created_at || now }];
-            return { ...c, status, status_history: [...prevHistory, { status, changed_at: now }] };
-        }));
+        const targets = selectedCards.filter(c => c.status !== status);
         exitSelectMode();
-        showToast(`↪ Moved ${targets.length} application${targets.length === 1 ? "" : "s"} to ${COLUMNS.find(c => c.id === status)?.label}`);
-
-        await Promise.all(targets.map(t => {
-            const prevHistory = t.status_history?.length > 0 ? t.status_history : [{ status: t.status, changed_at: t.created_at || now }];
-            return supabase.from("internship_cards").update({ status, status_history: [...prevHistory, { status, changed_at: now }] }).eq("id", t.id);
-        }));
+        if (targets.length === 0) return;
+        if (await moveCards(targets, status)) {
+            showToast(`↪ Moved ${targets.length} application${targets.length === 1 ? "" : "s"} to ${COLUMNS.find(c => c.id === status)?.label}`);
+        }
     };
 
-    /* ── Drag & drop: update status ── */
-    const handleDrop = async (colId) => {
-        if (dragId === null) return;
+    const endDrag = () => { setDragId(null); setDragOver(null); };
+    const handleDrop = (colId) => {
         const card = cards.find(c => c.id === dragId);
-        if (!card || card.status === colId) { setDragId(null); setDragOver(null); return; }
-        const prevHistory = card.status_history || [{ status: card.status, changed_at: card.created_at || new Date().toISOString() }];
-        const newHistory = [...prevHistory, { status: colId, changed_at: new Date().toISOString() }];
-        setCards(prev => prev.map(c => c.id === dragId ? { ...c, status: colId, status_history: newHistory } : c));
-        setDragId(null); setDragOver(null);
-        await supabase.from("internship_cards").update({ status: colId, status_history: newHistory }).eq("id", card.id);
+        endDrag();
+        if (card && card.status !== colId) moveCards([card], colId);
     };
 
     /* ── Sign out ── */
@@ -1668,7 +1674,7 @@ export default function BoardPage({ onOpenAdmin }) {
                                 }}
                             >{darkMode ? "☀️" : "🌙"}</button>
 
-                            <button className="add-btn" onClick={openAdd}>+ Add <span style={{opacity:0.7, fontSize:11, fontWeight:500}}>(N)</span></button>
+                            <button className="add-btn" onClick={() => openAdd()}>+ Add <span style={{opacity:0.7, fontSize:11, fontWeight:500}}>(N)</span></button>
 
                             {isAdmin && (
                                 <button onClick={onOpenAdmin} style={{
@@ -1802,7 +1808,8 @@ export default function BoardPage({ onOpenAdmin }) {
                                             <Card key={card.id} card={card} col={col}
                                                 onEdit={openEdit}
                                                 onDelete={id => setDeleteTarget(cards.find(c => c.id === id))}
-                                                onDragStart={setDragId}
+                                                onDragStart={setDragId} onDragEnd={endDrag}
+                                                onError={showToast}
                                                 dragging={dragId === card.id}
                                                 T={T}
                                                 selectMode={selectMode}
@@ -1822,7 +1829,7 @@ export default function BoardPage({ onOpenAdmin }) {
 
                                     <button className="quick-add-btn"
                                         style={{ borderColor: col.border }}
-                                        onClick={() => { setForm({ ...EMPTY_FORM, status: col.id }); setEditCard(null); setAttachmentSlots([{ label: "Resume", existingUrl: "", file: null }]); setJobLinks([""]); setDuplicateWarning(false); setShowModal(true); }}
+                                        onClick={() => openAdd(col.id)}
                                         onMouseEnter={e => { e.currentTarget.style.background = col.pastel; e.currentTarget.style.color = col.text; e.currentTarget.style.borderColor = col.color + "60"; }}
                                         onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "#a5b4fc"; e.currentTarget.style.borderColor = "#c7d2fe"; }}
                                     >
@@ -1844,27 +1851,27 @@ export default function BoardPage({ onOpenAdmin }) {
                     boxShadow: "0 12px 32px rgba(0,0,0,0.28)", zIndex: 500, fontSize: 13, fontWeight: 600,
                     maxWidth: "92vw",
                 }}>
-                    <span>{selectedIds.size} selected</span>
+                    <span>{selectedCards.length} selected</span>
                     <button onClick={selectAll} style={{ background: "none", border: "none", color: "#a5b4fc", cursor: "pointer", fontWeight: 700, fontSize: 12, textDecoration: "underline" }}>Select all</button>
                     <button onClick={clearSelection} style={{ background: "none", border: "none", color: "#a5b4fc", cursor: "pointer", fontWeight: 700, fontSize: 12, textDecoration: "underline" }}>Clear</button>
                     <select
                         value=""
                         onChange={e => { if (e.target.value) bulkMoveTo(e.target.value); }}
-                        disabled={selectedIds.size === 0}
+                        disabled={selectedCards.length === 0}
                         style={{
                             background: "#2a2660", border: "1px solid rgba(255,255,255,0.2)", color: "#fff",
-                            borderRadius: 8, padding: "6px 10px", fontSize: 12, cursor: selectedIds.size === 0 ? "not-allowed" : "pointer",
+                            borderRadius: 8, padding: "6px 10px", fontSize: 12, cursor: selectedCards.length === 0 ? "not-allowed" : "pointer",
                         }}
                     >
                         <option value="">Move to…</option>
                         {COLUMNS.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.label}</option>)}
                     </select>
                     <button
-                        onClick={bulkDelete} disabled={selectedIds.size === 0}
+                        onClick={bulkDelete} disabled={selectedCards.length === 0}
                         style={{
                             background: "#f43f5e", border: "none", color: "#fff", borderRadius: 8,
                             padding: "6px 12px", fontSize: 12, fontWeight: 700,
-                            cursor: selectedIds.size === 0 ? "not-allowed" : "pointer", opacity: selectedIds.size === 0 ? 0.5 : 1,
+                            cursor: selectedCards.length === 0 ? "not-allowed" : "pointer", opacity: selectedCards.length === 0 ? 0.5 : 1,
                         }}
                     >🗑 Delete</button>
                     <button
@@ -1882,12 +1889,15 @@ export default function BoardPage({ onOpenAdmin }) {
             {showModal && (
                 <Modal
                     form={form} setForm={setForm}
-                    onSave={handleSave} onClose={() => { setShowModal(false); setDuplicateWarning(false); }}
+                    onSave={handleSave} onClose={closeForm}
                     isEdit={editCard !== null} saving={saving}
                     attachmentSlots={attachmentSlots} setAttachmentSlots={setAttachmentSlots}
                     jobLinks={jobLinks} setJobLinks={setJobLinks}
                     T={T}
                 />
+            )}
+            {confirmDiscard && (
+                <DiscardConfirm onConfirm={() => { setConfirmDiscard(false); setShowModal(false); }} onCancel={() => setConfirmDiscard(false)} />
             )}
             {deleteTarget && (
                 <DeleteConfirm card={deleteTarget} onConfirm={confirmDelete} onCancel={() => setDeleteTarget(null)} saving={false} />
@@ -1908,17 +1918,19 @@ export default function BoardPage({ onOpenAdmin }) {
                     card={viewCard} col={COLUMNS.find(c => c.id === viewCard.status) || COLUMNS[0]} T={T}
                     onEdit={() => { setViewCard(null); openEdit(viewCard); }}
                     onClose={() => setViewCard(null)}
+                    onError={showToast}
                 />
             )}
             {importRows && (
                 <ImportPreviewModal
                     rows={importRows} skipped={importSkipped}
+                    dates={importDates} onSwitchDates={switchImportDates}
                     onToggle={toggleImportRow} onSetAllDup={setAllImportDup}
                     onConfirm={confirmImport} onCancel={() => setImportRows(null)}
                     importing={importing} T={T}
                 />
             )}
-            {toast && <Toast message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDone={() => setToast(null)} />}
+            {toast && <Toast key={toast.id} message={toast.message} actionLabel={toast.actionLabel} onAction={toast.onAction} onDone={() => setToast(t => (t?.id === toast.id ? null : t))} />}
         </div>
     );
 }
