@@ -63,7 +63,9 @@ export function knownDomains(name) {
 }
 
 async function search(text) {
-    const res = await fetch(SEARCH + encodeURIComponent(text), { credentials: "omit", referrerPolicy: "no-referrer" });
+    // "no-store": answers are tied to the website that asked, so a browser's stored copy from another one gets blocked.
+    // We remember the result ourselves.
+    const res = await fetch(SEARCH + encodeURIComponent(text), { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
     if (!res.ok) throw new Error(`Logo search answered ${res.status}`);
     return res.json();
 }
