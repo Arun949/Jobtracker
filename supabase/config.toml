@@ -1,0 +1,4 @@
+# The email agent checks the signed-in user itself (see handler.js), which also
+# works with Supabase's newer API keys, so the built-in gateway check is off.
+[functions.email-agent]
+verify_jwt = false

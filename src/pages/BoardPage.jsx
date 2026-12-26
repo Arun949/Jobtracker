@@ -1083,7 +1083,7 @@ function ImportPreviewModal({ rows, skipped, dates, onSwitchDates, onToggle, onS
 }
 
 /* ─── MAIN BOARD PAGE ─── */
-export default function BoardPage({ onOpenAdmin }) {
+export default function BoardPage({ onOpenAdmin, onOpenAgents }) {
     const { user, signOut, isAdmin } = useAuth();
 
     const [cards, setCards] = useState([]);
@@ -1648,6 +1648,16 @@ export default function BoardPage({ onOpenAdmin }) {
                                 fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 13, color: "#6366f1",
                                 whiteSpace: "nowrap", transition: "background 0.15s",
                             }}>📊 Insights</button>
+
+                            {/* Agents (invite-only) */}
+                            {onOpenAgents && (
+                                <button onClick={onOpenAgents} title="Update your board from your emails" style={{
+                                    background: T.sortBg, border: "1.5px solid rgba(99,91,255,0.15)",
+                                    borderRadius: 12, padding: "9px 14px", fontWeight: 600, cursor: "pointer",
+                                    fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 13, color: "#6366f1",
+                                    whiteSpace: "nowrap", transition: "background 0.15s",
+                                }}>🤖 Agents</button>
+                            )}
 
                             {/* Bulk select toggle */}
                             <button

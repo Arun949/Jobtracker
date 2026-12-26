@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "./src/AuthContext";
 import AuthPage from "./src/pages/AuthPage";
 import BoardPage from "./src/pages/BoardPage";
 import AdminPage from "./src/pages/AdminPage";
+import AgentsPage from "./src/pages/AgentsPage";
+import { supabase } from "./src/supabaseClient";
 
 const LOADING_CSS = `
   @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap');
@@ -63,7 +65,20 @@ const LOADING_CSS = `
 
 export default function App() {
   const { user, loading, isAdmin } = useAuth();
-  const [currentView, setCurrentView] = useState("board");
+  // Coming back from Google after connecting Gmail? Go straight to the Agents page.
+  const [currentView, setCurrentView] = useState(() => sessionStorage.getItem("jt-gmail-callback") !== null ? "agents" : "board");
+  const [invited, setInvited] = useState(false);
+  const userId = user?.id;
+
+  /* The email agent is invite-only, so only show it to people who can use it */
+  useEffect(() => {
+    setInvited(false);
+    if (!userId) return;
+    let current = true;
+    supabase.from("email_agent_access").select("user_id").eq("user_id", userId)
+      .then(({ data }) => { if (current) setInvited(Boolean(data?.length)); });
+    return () => { current = false; };
+  }, [userId]);
 
   if (loading) {
     return (
@@ -85,5 +100,9 @@ export default function App() {
     return <AdminPage onBack={() => setCurrentView("board")} />;
   }
 
-  return <BoardPage onOpenAdmin={() => setCurrentView("admin")} />;
+  if (currentView === "agents" && (isAdmin || invited)) {
+    return <AgentsPage onBack={() => setCurrentView("board")} />;
+  }
+
+  return <BoardPage onOpenAdmin={() => setCurrentView("admin")} onOpenAgents={isAdmin || invited ? () => setCurrentView("agents") : null} />;
 }

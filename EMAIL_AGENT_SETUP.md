@@ -1,0 +1,79 @@
+# Email agent: setup
+
+The email agent reads recruitment emails from Gmail and suggests updates to the board. It needs a one-time setup.
+Never put the keys below in this repository or in a chat. They belong only in Supabase.
+
+## 1. Google: allow JobTrack to read Gmail
+
+In [Google Cloud](https://console.cloud.google.com):
+
+1. Create a new project called `JobTrack`.
+2. Open **APIs & Services → Library**, search for **Gmail API** and click **Enable**.
+3. Open **Google Auth Platform** and click **Get started**. App name `JobTrack`, audience **External**.
+4. Under **Data Access**, add the scope `https://www.googleapis.com/auth/gmail.readonly`.
+5. Under **Clients**, create a client of type **Web application**. Add this **Authorised redirect URI**, exactly:
+
+   ```
+   https://internshiptracker-seven.vercel.app/gmail-callback.html
+   ```
+
+6. Keep the **Client ID** and **Client secret** open for step 3.
+7. After the site with `about.html` and `privacy.html` is live, open **Branding** and fill in:
+   - Application home page: `https://internshiptracker-seven.vercel.app/about.html`
+   - Privacy policy link: `https://internshiptracker-seven.vercel.app/privacy.html`
+   - Developer contact: your email address
+
+   Don't upload a logo, because that starts Google's verification.
+8. Under **Audience**, click **Publish app**. Until then, only people listed there as **Test users** can connect. You don't need to submit it for verification while fewer than 100 people you know use it. In "Testing" mode, everyone would have to reconnect Gmail every 7 days.
+
+People will see "Google hasn't verified this app" when they connect. That is expected.
+
+## 2. Claude: create a key
+
+In the [Claude Console](https://platform.claude.com):
+
+1. Create an API key called `JobTrack`.
+2. Lower the monthly spend limit to $5.
+
+## 3. Supabase: add the three keys
+
+Open the project, then **Edge Functions → Secrets**, and add:
+
+| Name | Value |
+|---|---|
+| `GOOGLE_CLIENT_ID` | Client ID from step 1 |
+| `GOOGLE_CLIENT_SECRET` | Client secret from step 1 |
+| `ANTHROPIC_API_KEY` | Key from step 2 |
+
+If the site ever moves to another address, also add `APP_URL` with the new address, and add the new redirect URI in Google.
+
+## 4. Supabase: create the tables
+
+Open **SQL Editor**, paste all of `schema_v9_email_agent.sql` and click **Run**.
+If Supabase shows "Potential issue detected", click **Run query** as well. Running the script twice is harmless.
+
+## 5. Put the server part online
+
+From this folder:
+
+```bash
+npx supabase login
+```
+
+```bash
+npx supabase functions deploy email-agent --use-api --project-ref doqcbbkspkmbzmoagawd
+```
+
+## 6. Invite people
+
+Open JobTrack as an admin, click **🤖 Agents**, and add people by the email they use for JobTrack.
+Admins have access already. Each invited person can have 500 emails read a month.
+
+## If something goes wrong
+
+| Message | What to do |
+|---|---|
+| The email agent isn't set up on the server yet | Check steps 3 and 5 |
+| Google shows `redirect_uri_mismatch` | The redirect URI in step 1 must match exactly |
+| Gmail access has expired | Click **Connect Gmail** again |
+| Claude refused the request | Add credit, or raise the spend limit, in the Claude Console |

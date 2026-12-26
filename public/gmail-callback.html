@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Connecting Gmail… — JobTrack</title>
+</head>
+<body style="font-family: system-ui, sans-serif; padding: 40px; text-align: center; color: #6b7280">
+<p>Connecting Gmail…</p>
+<script>
+    // Google sends people back here after they allow Gmail access. Hand the answer to the
+    // app and leave at once, so the one-time code doesn't stay in the address bar or history.
+    try { sessionStorage.setItem("jt-gmail-callback", location.search); } catch (e) {}
+    location.replace("/");
+</script>
+</body>
+</html>
