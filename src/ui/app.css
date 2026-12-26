@@ -285,7 +285,7 @@ button.tag:hover, a.tag:hover { color: var(--text); background: var(--line); }
 .skeleton { height: 96px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .5; } }
 
-.welcome { margin: 6vh auto 0; max-width: 440px; text-align: center; display: grid; gap: 8px; justify-items: center; }
+.welcome { margin: 6vh auto 0; padding: 0 16px; max-width: 472px; text-align: center; display: grid; gap: 8px; justify-items: center; }
 .welcome .row { margin-top: 10px; justify-content: center; }
 .welcome h2 { font: 400 26px/1.25 var(--serif); }
 .welcome-icon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--link); margin-bottom: 6px; }
@@ -471,7 +471,7 @@ body:has(.scrim) { overflow: hidden; }
   .list-row .job-open { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .live, .toolbar .lbl, .btn kbd { display: none; }
   .board-body { padding: 14px 0 16px; }
-  .board-body > :not(.columns) { margin-left: 16px; margin-right: 16px; }
+  .board-body > :not(.columns, .welcome) { margin-left: 16px; margin-right: 16px; }
   .columns { grid-auto-columns: min(84vw, 320px); padding: 0 16px; scroll-padding: 0 16px; scroll-snap-type: x proximity; align-items: start; }
   .column { scroll-snap-align: start; }
   .cards { overflow: visible; }
