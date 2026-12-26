@@ -112,21 +112,16 @@ export default function BoardPage({ view }) {
     /* ── Real-time subscription ── */
     useEffect(() => {
         if (!userId) return;
+        const table = { schema: "public", table: "internship_cards" };
+        const mine = { ...table, filter: `user_id=eq.${userId}` };
         const channel = supabase
             .channel("internship_cards_changes")
-            .on(
-                "postgres_changes",
-                { event: "*", schema: "public", table: "internship_cards", filter: `user_id=eq.${userId}` },
-                (payload) => {
-                    if (payload.eventType === "INSERT") {
-                        setCards(prev => mergeCards(prev, [payload.new]));
-                    } else if (payload.eventType === "UPDATE") {
-                        setCards(prev => prev.map(c => c.id === payload.new.id ? payload.new : c));
-                    } else if (payload.eventType === "DELETE") {
-                        setCards(prev => prev.filter(c => c.id !== payload.old.id));
-                    }
-                }
-            )
+            .on("postgres_changes", { event: "INSERT", ...mine }, ({ new: card }) => setCards(prev => mergeCards(prev, [card])))
+            .on("postgres_changes", { event: "UPDATE", ...mine }, ({ new: card }) => setCards(prev => prev.map(c => c.id === card.id ? card : c)))
+            // No user filter here: a delete only tells us the row's id, so with a filter it never arrives.
+            // Ids of other people's cards can come in too; they match nothing on this board.
+            .on("postgres_changes", { event: "DELETE", ...table }, ({ old: card }) =>
+                setCards(prev => prev.some(c => c.id === card.id) ? prev.filter(c => c.id !== card.id) : prev))
             .subscribe();
 
         return () => supabase.removeChannel(channel);
