@@ -3,12 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JobTrack — Job Application Kanban Board</title>
-    <meta name="description" content="Track all your job applications in one sleek Kanban board. Organize by status, monitor deadlines, and measure your response rate." />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>" />
+    <title>JobTrack</title>
+    <meta name="description" content="Keep your job applications, deadlines and documents on one board." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=DM+Serif+Display&display=swap" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <meta name="theme-color" content="#635bff" />
+    <meta name="theme-color" content="#25565f" />
+    <script>
+      // Set light or dark before anything is drawn, so the page doesn't flash
+      try { document.documentElement.dataset.theme = localStorage.getItem("jt-dark") === "1" ? "dark" : "light"; } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
