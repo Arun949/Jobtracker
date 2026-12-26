@@ -328,7 +328,7 @@ export default function AgentsPage({ onBack }) {
                             <ul className="ag-emails">
                                 <li>JobTrack can view your email but can't send, change or delete it.</li>
                                 <li>It searches for job emails from the last 90 days. Their text is sent to Anthropic's Claude to be read.</li>
-                                <li>JobTrack keeps the subject, sender and what was found, not the full email.</li>
+                                <li>JobTrack keeps the subject, sender and what was found, not the full email. <a href="/privacy.html" target="_blank" rel="noreferrer">Privacy policy</a></li>
                                 <li>Google will say it hasn't verified this app. Choose Advanced, then continue, only if you trust the person who invited you.</li>
                             </ul>
                             <div><button className="ag-btn main" disabled={working} onClick={connect}>Connect Gmail</button></div>

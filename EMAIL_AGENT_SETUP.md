@@ -18,7 +18,13 @@ In [Google Cloud](https://console.cloud.google.com):
    ```
 
 6. Keep the **Client ID** and **Client secret** open for step 3.
-7. Under **Audience**, click **Publish app**. You don't need to submit it for verification while fewer than 100 people you know use it. In "Testing" mode, everyone would have to reconnect Gmail every 7 days.
+7. After the site with `about.html` and `privacy.html` is live, open **Branding** and fill in:
+   - Application home page: `https://internshiptracker-seven.vercel.app/about.html`
+   - Privacy policy link: `https://internshiptracker-seven.vercel.app/privacy.html`
+   - Developer contact: your email address
+
+   Don't upload a logo, because that starts Google's verification.
+8. Under **Audience**, click **Publish app**. Until then, only people listed there as **Test users** can connect. You don't need to submit it for verification while fewer than 100 people you know use it. In "Testing" mode, everyone would have to reconnect Gmail every 7 days.
 
 People will see "Google hasn't verified this app" when they connect. That is expected.
 
