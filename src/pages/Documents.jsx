@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Folder, TriangleAlert } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { KINDS, matchDocuments, memoryKey } from "../utils/documents";
+import { KINDS, matchDocuments, memoryKey, savedKey } from "../utils/documents";
 import { canUseFolders, chooseFolder, forgetFolder, listDocuments, mayRead, savedFolder } from "../utils/folders";
 import { attachmentsOf, namesOf } from "./board/helpers";
 
@@ -27,7 +27,7 @@ async function saveDocument(userId, { card, kind, file }) {
         attachments: [...current, { label: kind, url }],
         ...(kind === "Resume" && { resume_url: url }),
     }).eq("id", card.id));
-    remember(userId, [memoryKey(card, kind, file)]);
+    remember(userId, [memoryKey(card, kind, file), savedKey(kind, file)]);
     return true;
 }
 
@@ -89,7 +89,9 @@ export function useDocuments(userId) {
     const answer = async (item, file) => {
         if (file) await saveDocument(userId, { ...item, file });
         else remember(userId, item.files.map(f => memoryKey(item.card, item.kind, f)));
-        setAsking(list => list.filter(a => a !== item));
+        // A file that was just saved is no longer a guess for other jobs
+        setAsking(list => list.filter(a => a !== item)
+            .map(a => a.guess && file ? { ...a, files: a.files.filter(f => f.name !== file.name) } : a).filter(a => a.files.length));
         return file ? describe([item]) : "Skipped.";
     };
 
@@ -99,18 +101,19 @@ export function useDocuments(userId) {
 /* ── One document JobTrack isn't sure about ── */
 function Question({ item, busy, onAnswer }) {
     const [name, setName] = useState(item.files[0].name);
+    const file = item.files.find(f => f.name === name) || item.files[0];
     const { title, sub } = namesOf(item.card);
     return (
         <li className="review">
             <div>
                 <div className="review-title">{title} · {sub}</div>
-                <div className="muted small">Which {item.kind.toLowerCase()} did you send?</div>
+                <div className="muted small">{item.guess ? `No ${item.kind.toLowerCase()} names this company, but the job title and date fit. Is it one of these?` : `Which ${item.kind.toLowerCase()} did you send?`}</div>
             </div>
-            <select className="input" aria-label={`${item.kind} for ${item.card.company}`} value={name} onChange={e => setName(e.target.value)}>
+            <select className="input" aria-label={`${item.kind} for ${item.card.company}`} value={file.name} onChange={e => setName(e.target.value)}>
                 {item.files.map(f => <option key={f.name} value={f.name}>{f.name}</option>)}
             </select>
             <div className="row wrap">
-                <button className="btn primary sm" disabled={busy} onClick={() => onAnswer(item, item.files.find(f => f.name === name))}>Save</button>
+                <button className="btn primary sm" disabled={busy} onClick={() => onAnswer(item, file)}>Save</button>
                 <button className="btn sm" disabled={busy} onClick={() => onAnswer(item, null)}>None of these</button>
             </div>
         </li>
