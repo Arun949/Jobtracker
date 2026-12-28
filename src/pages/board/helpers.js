@@ -1,4 +1,4 @@
-import { normalizeUrl } from "../../utils/links";
+import { normalizeUrl } from "../../utils/links.js";
 
 export const PRESET_TAGS = [
     { label: "Remote",    color: "#1f9d7a" },
