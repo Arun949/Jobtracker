@@ -4,6 +4,7 @@ import { supabase } from "../supabaseClient";
 import { useAuth } from "../AuthContext";
 import { COLUMNS, Status } from "../ui/parts";
 import { groupSuggestions, planChange } from "../utils/emailAgent";
+import { DocumentsPanel, useDocuments } from "./Documents";
 
 /* Ask the server function to do something. Throws an Error with a message fit to show. */
 async function callAgent(action, extra = {}) {
@@ -152,6 +153,7 @@ export default function AgentsPage() {
     const [progress, setProgress] = useState(null); // { read, total } while syncing
     const [busy, setBusy] = useState(false);
     const active = useRef(true);
+    const documents = useDocuments(userId);
 
     const fail = (e) => setMessage({ kind: "bad", text: e.message });
     const loadStatus = useCallback(async () => setStatus(await callAgent("status")), []);
@@ -201,9 +203,18 @@ export default function AgentsPage() {
         setBusy(false);
     };
 
+    /* Adds what happened to the documents to the message about the emails */
+    const saveDocuments = async (open) => {
+        try {
+            const text = await documents.collect(open);
+            if (text) setMessage(m => m ? { ...m, text: `${m.text} ${text}` } : { kind: "good", text });
+        } catch (e) { setMessage(m => ({ kind: "bad", text: m ? `${m.text} ${e.message}` : e.message })); }
+    };
+
     /* The server reads a few emails per request, so keep asking until none are left */
     const sync = async () => {
         setMessage(null); setProgress({ read: 0, total: null });
+        const open = await documents.unlock(); // first, because Chrome only asks right after a click
         let read = 0, found = 0, waits = 0, stuck = 0;
         try {
             while (active.current) {
@@ -222,6 +233,7 @@ export default function AgentsPage() {
             }
         } catch (e) { fail(e); }
         if (!active.current) return;
+        await saveDocuments(open);
         await Promise.all([loadStatus(), loadReview()]).catch(fail);
         setProgress(null);
     };
@@ -244,9 +256,11 @@ export default function AgentsPage() {
         }
         await decide([group], "accepted");
     };
-    const run = async (fn, done) => {
+    const run = async (fn, done, withDocuments = false) => {
         setBusy(true); setMessage(null);
+        const open = withDocuments ? await documents.unlock() : {};
         try { await fn(); setMessage({ kind: "good", text: done }); } catch (e) { fail(e); }
+        await saveDocuments(open);
         await loadReview().catch(fail);
         setBusy(false);
     };
@@ -299,7 +313,7 @@ export default function AgentsPage() {
                     <div className="row wrap">
                         <h2 className="grow">{current.length ? `${plural(current.length, "update")} to review` : "Nothing new to review"}</h2>
                         {sure.length > 1 && (
-                            <button className="btn" disabled={working} onClick={() => run(async () => { for (const g of sure) await accept(g, g.cardId, {}); }, `Accepted ${plural(sure.length, "update")}.`)}>
+                            <button className="btn" disabled={working} onClick={() => run(async () => { for (const g of sure) await accept(g, g.cardId, {}); }, `Accepted ${plural(sure.length, "update")}.`, true)}>
                                 Accept {sure.length === current.length ? "all" : `the ${sure.length} clear ones`}
                             </button>
                         )}
@@ -307,7 +321,7 @@ export default function AgentsPage() {
                     <ul className="review-list">
                         {current.map(g => (
                             <ReviewItem key={`${g.key}-${g.cardId}`} group={g} cards={cards} gmail={status?.gmail} busy={working}
-                                onAccept={(group, cardId, edits) => run(() => accept(group, cardId, edits), "Your board is updated.")}
+                                onAccept={(group, cardId, edits) => run(() => accept(group, cardId, edits), "Your board is updated.", true)}
                                 onIgnore={(group) => run(() => decide([group], "ignored"), "Ignored.")} />
                         ))}
                     </ul>
@@ -319,6 +333,8 @@ export default function AgentsPage() {
                     )}
                 </section>
             )}
+
+            <DocumentsPanel documents={documents} busy={working} />
 
             {isAdmin && <AccessManager userId={userId} />}
         </div>
