@@ -5,13 +5,13 @@ import { attachmentsOf, formatDate, linksOf, namesOf } from "./helpers";
 import { AttachmentTag, Tag } from "./Card";
 import Steps from "./Steps";
 
-/* Side panel with everything about one application */
+/* Pop-up with everything about one application */
 export default function Detail({ card, onMove, onEdit, onDelete, onClose, onError }) {
     const attachments = attachmentsOf(card);
     const links = linksOf(card);
     const { title, sub } = namesOf(card);
     return (
-        <Dialog label={`${card.company}, ${card.role}`} onClose={onClose} side>
+        <Dialog label={`${card.company}, ${card.role}`} onClose={onClose}>
             <DialogHead title={title} sub={sub} icon={<CompanyLogo name={card.company} links={links} size={44} />} onClose={onClose} />
             <div className="dialog-body detail">
                 <Steps card={card} />
