@@ -308,14 +308,11 @@ button.tag:hover, a.tag:hover { color: var(--text); background: var(--line); }
 /* ── Dialogs ── */
 .scrim { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); animation: fade .14s ease; }
 body:has(.scrim) { overflow: hidden; }
-.scrim.right { padding: 0; justify-content: flex-end; }
 .scrim.top { z-index: 120; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
-@keyframes slide { from { transform: translateX(24px); opacity: 0; } }
 .dialog { display: flex; flex-direction: column; width: 100%; max-width: 600px; max-height: calc(100dvh - 48px); background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow-lg); animation: rise .16s ease; }
 .dialog:focus { outline: none; }
-.scrim.right .dialog { max-width: 470px; height: calc(100dvh - 24px); margin: 12px; max-height: none; animation-name: slide; }
 .dialog.narrow { max-width: 420px; }
 .dialog-head { display: flex; align-items: center; gap: 12px; padding: 18px 14px 14px 22px; border-bottom: 1px solid var(--line); }
 .dialog-head h2, .confirm h2 { font-size: 17px; }
@@ -497,7 +494,7 @@ body:has(.scrim) { overflow: hidden; }
   .bulkbar { bottom: calc(76px + env(safe-area-inset-bottom)); width: calc(100vw - 24px); padding: 10px; border-radius: 20px; }
   .scrim { padding: 0; align-items: flex-end; }
   .scrim.top { padding: 16px; align-items: center; }
-  .dialog, .scrim.right .dialog { max-width: none; height: auto; margin: 0; max-height: 94dvh; border-width: 1px 0 0; border-radius: 22px 22px 0 0; animation-name: rise; }
+  .dialog { max-width: none; max-height: 94dvh; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
   .scrim.top .dialog { max-width: 420px; border-width: 1px; border-radius: 22px; }
   .dialog-foot .btn { flex: 1; min-height: 44px; }
   /* Keep clear of the notch and the home bar */

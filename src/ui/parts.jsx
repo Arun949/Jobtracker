@@ -56,9 +56,9 @@ export const BrandMark = ({ size = 26 }) => (
     </svg>
 );
 
-/* ── Dialog: a window in the middle, or a side panel with `side` ──
+/* ── Dialog: a window in the middle ──
    Escape is handled by the page, so only the top-most window closes. */
-export function Dialog({ label, onClose, side, top, narrow, children }) {
+export function Dialog({ label, onClose, top, narrow, children }) {
     const box = useRef(null);
     useEffect(() => {
         const before = document.activeElement;
@@ -74,7 +74,7 @@ export function Dialog({ label, onClose, side, top, narrow, children }) {
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     return ReactDOM.createPortal(
-        <div className={`scrim${side ? " right" : ""}${top ? " top" : ""}`} onMouseDown={e => e.target === e.currentTarget && onClose?.()}>
+        <div className={`scrim${top ? " top" : ""}`} onMouseDown={e => e.target === e.currentTarget && onClose?.()}>
             <div ref={box} className={`dialog${narrow ? " narrow" : ""}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={keepTabInside}>
                 {children}
             </div>
