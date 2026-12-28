@@ -6,6 +6,8 @@ import { companyKey, sameRole } from "./emailAgent.js";
 export const KINDS = ["Resume", "Cover Letter"];
 const DAY = 24 * 60 * 60 * 1000;
 const BEFORE = 30 * DAY, AFTER = 3 * DAY; // a file is made shortly before (or just after) applying
+const GUESS_BEFORE = 2 * DAY, GUESS_AFTER = DAY; // stricter when the company name gives no help
+const MAX_GUESSES = 3;
 
 /* Letters that don't lose their accent on their own, so that "Samsøe" finds "Samsoe" */
 const LETTERS = { ø: "o", æ: "ae", œ: "oe", ł: "l", đ: "d" };
@@ -48,15 +50,42 @@ const isRole = (rest, card) => sameRole(inFull(rest), inFull(card.role));
 /* What to remember, so a document the user removed or turned down isn't offered again */
 export const memoryKey = (card, kind, file) => `${card.id}|${kind}|${file.name}`;
 
+/* A file saved to any job isn't suggested for another one */
+export const savedKey = (kind, file) => `saved|${kind}|${file.name}`;
+
+/* Files that name a company not on the board, but were made for a similar job at about the same time.
+   People apply to "Nord Security" with a resume called "Saily". */
+function guessFor(card, kind, strays, remembered) {
+    const applied = appliedAt(card);
+    const near = strays.filter(({ file }) => file.modified >= applied - GUESS_BEFORE && file.modified <= applied + GUESS_AFTER);
+    const about = new Set(readName(`${card.company} ${inFull(card.role)}`).words);
+    const fits = ({ words }) => {
+        const full = readName(inFull(words.join(" "))).words;
+        const shared = full.filter(w => about.has(w)).length;
+        return shared === full.length || (shared >= 2 && isRole(words.join(" "), card)); // "Engineer" alone says little
+    };
+    const resumes = near.filter(f => f.kind === "Resume" && fits(f));
+    // A cover letter often names only the company, so it may also follow a resume that fits.
+    const follows = ({ words }) => resumes.some(r => words.every((w, i) => r.words[i] === w));
+    return near
+        .filter(f => f.kind === kind && !remembered.has(savedKey(kind, f.file)) && (fits(f) || (kind === "Cover Letter" && follows(f))))
+        .sort((a, b) => Math.abs(a.file.modified - applied) - Math.abs(b.file.modified - applied))
+        .slice(0, MAX_GUESSES).map(f => f.file);
+}
+
 /* files: [{ name, modified, kind }], where kind is that of the folder it is in.
-   Returns `save` (certain) and `ask` (the user has to choose). */
+   Returns `save` (certain) and `ask` (the user has to choose; `guess` = the company name didn't match). */
 export function matchDocuments(cards, files, remembered = new Set()) {
     const keys = [...new Set(cards.map(c => keyOf(c.company)))].sort((a, b) => b.length - a.length);
+    const strays = []; // files for a company that isn't on the board
     const read = files.map(file => {
         const name = readName(file.name);
         // The longest name wins: a file for "Airbus Helicopters" isn't for "Airbus".
         const key = keys.find(k => withoutCompany(name, k) !== null);
-        return key ? { file, kind: name.kind || file.kind, key, rest: withoutCompany(name, key) } : null;
+        const kind = name.kind || file.kind;
+        if (key) return { file, kind, key, rest: withoutCompany(name, key) };
+        if (!name.anywhere) strays.push({ file, kind, words: name.words });
+        return null;
     }).filter(Boolean);
 
     const save = [], ask = [];
@@ -72,7 +101,12 @@ export function matchDocuments(cards, files, remembered = new Set()) {
                 .sort((a, b) => b.file.modified - a.file.modified);
             // Remembered: already saved once, or turned down
             if (options.some(f => remembered.has(memoryKey(card, kind, f.file)))) continue;
-            if (!options.length) continue;
+            if (!options.length) {
+                const guesses = guessFor(card, kind, strays, remembered);
+                // Turned down once is enough: don't keep asking about this job.
+                if (guesses.length && !files.some(f => remembered.has(memoryKey(card, kind, f)))) ask.push({ card, kind, files: guesses, guess: true });
+                continue;
+            }
 
             const named = options.filter(f => f.role && f.recent);
             const [best] = named.length ? named : options;

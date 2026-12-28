@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchDocuments, memoryKey, readName } from "../src/utils/documents.js";
+import { matchDocuments, memoryKey, readName, savedKey } from "../src/utils/documents.js";
 
 const at = (day, hour = 12) => new Date(Date.UTC(2026, 11, day, hour)).getTime();
 let n = 0;
@@ -69,4 +69,25 @@ test("documents already there, removed ones and jobs not applied to are left alo
 test("the file name says what it is, even in the wrong folder", () => {
     assert.equal(readName("Ada_Lettre_de_motivation_Galadrim.pdf").kind, "Cover Letter");
     assert.equal(matchDocuments([card("SAP", "x")], [{ ...letter("SAP"), kind: "Resume" }]).save[0].kind, "Cover Letter");
+});
+
+test("a file under another company name is suggested when the job and date fit, never saved", () => {
+    const nord = card("Nord Security", "Data Scientist | Junior-Mid | Saily"), step = card("STEP Consulting", "Data Scientist - Ingénieur IA / Agentic");
+    const saily = cv("Saily_Data_Scientist"), d3s = { name: "Ada_Byron_CV_D3S_Data_Scientist_IA_FR.pdf", kind: "Resume", modified: at(28, 12) };
+    const { save, ask } = matchDocuments([nord], [saily, letter("Saily"), cv("Volue_AI_Developer"), letter("Volue")]);
+    assert.equal(save.length, 0);
+    assert.deepEqual(ask.map(a => [a.kind, a.guess, a.files.map(f => f.name)]), [
+        ["Resume", true, [saily.name]], ["Cover Letter", true, ["Ada_Byron_Cover_Letter_Saily.pdf"]],
+    ]);
+    assert.equal(matchDocuments([step], [d3s, letter("D3S")]).ask.length, 2); // the letter follows its resume
+    assert.equal(matchDocuments([step], [saily, d3s]).ask[0].files[0], d3s);  // closest in time first
+});
+
+test("suggestions stop once a file is used, turned down, too old, or for a company on the board", () => {
+    const nord = card("Nord Security", "Data Scientist"), f = cv("Saily_Data_Scientist");
+    assert.equal(matchDocuments([nord], [f], new Set([savedKey("Resume", f)])).ask.length, 0);
+    assert.equal(matchDocuments([nord], [f, cv("Other_Data_Scientist")], new Set([memoryKey(nord, "Resume", f)])).ask.length, 0);
+    assert.equal(matchDocuments([nord], [cv("Saily_Data_Scientist", 20)]).ask.length, 0);
+    assert.equal(matchDocuments([nord, card("Saily", "Data Scientist")], [f]).ask.length, 0);
+    assert.equal(matchDocuments([card("Nord Security", "Unknown role")], [f]).ask.length, 0);
 });
