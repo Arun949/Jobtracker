@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "./src/AuthContext";
 import AuthPage from "./src/pages/AuthPage";
+import NewPassword from "./src/pages/NewPassword";
 import BoardPage from "./src/pages/BoardPage";
 import AdminPage from "./src/pages/AdminPage";
 import AgentsPage from "./src/pages/AgentsPage";
@@ -8,7 +9,7 @@ import Shell from "./src/ui/Shell";
 import { BrandMark } from "./src/ui/parts";
 
 export default function App() {
-  const { user, loading, isAdmin } = useAuth();
+  const { user, loading, isAdmin, recovering } = useAuth();
   // Coming back from Google after connecting Gmail? Go straight to the Agents page.
   const [currentView, setCurrentView] = useState(() => sessionStorage.getItem("jt-gmail-callback") !== null ? "agents" : "board");
 
@@ -17,6 +18,7 @@ export default function App() {
   }
 
   if (!user) return <AuthPage />;
+  if (recovering) return <NewPassword />;
 
   const allowed = { board: true, insights: true, agents: true, admin: isAdmin };
   const view = allowed[currentView] ? currentView : "board";

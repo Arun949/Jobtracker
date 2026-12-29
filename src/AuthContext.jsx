@@ -1,5 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
+import { readAuthLink } from "./utils/authLinks";
+
+// Read before Supabase tidies the address. Only the tab that opened the link acts on it.
+const emailLink = readAuthLink(window.location.hash);
 
 const AuthContext = createContext(null);
 
@@ -7,6 +11,8 @@ export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const [isAdmin, setIsAdmin] = useState(false);
+    const [linkError, setLinkError] = useState(emailLink.error);
+    const [recovering, setRecovering] = useState(false); // opened a reset link, still has to choose a password
 
     useEffect(() => {
         const fetchProfile = async (sessionUser) => {
@@ -29,11 +35,18 @@ export function AuthProvider({ children }) {
         // Use onAuthStateChange ONLY — it fires INITIAL_SESSION immediately on mount,
         // which avoids the race condition between getSession() + onAuthStateChange.
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            (_event, session) => {
+            (event, session) => {
                 const currentUser = session?.user ?? null;
                 setUser(currentUser);
-                // Show board immediately — don't wait for profile fetch
-                setLoading(false);
+                if (event === "PASSWORD_RECOVERY" && emailLink.recovery) setRecovering(true);
+                if (currentUser) setLinkError("");
+                if (event === "SIGNED_OUT") setRecovering(false);
+                // A dead link leaves its error in the address; drop it so a reload starts clean
+                if (event === "INITIAL_SESSION" && emailLink.error)
+                    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+                // Show board immediately — don't wait for profile fetch.
+                // After a reset link, PASSWORD_RECOVERY follows at once: wait, so the board doesn't flash by.
+                if (!(event === "INITIAL_SESSION" && session && emailLink.recovery)) setLoading(false);
                 // Load admin flag in background (no await)
                 fetchProfile(currentUser);
             }
@@ -67,10 +80,25 @@ export function AuthProvider({ children }) {
             options: { redirectTo: window.location.origin },
         });
 
+    const sendPasswordReset = (email) =>
+        supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+
+    const updatePassword = async (password) => {
+        const result = await supabase.auth.updateUser({ password });
+        // Whoever else was signed in with the old password shouldn't stay signed in
+        if (!result.error) await supabase.auth.signOut({ scope: "others" }).catch(() => {});
+        return result;
+    };
+
+    const finishRecovery = () => setRecovering(false);
+
     const signOut = () => supabase.auth.signOut();
 
     return (
-        <AuthContext.Provider value={{ user, loading, isAdmin, signUp, signIn, signInWithMagicLink, signInWithGoogle, signOut }}>
+        <AuthContext.Provider value={{
+            user, loading, isAdmin, recovering, linkError,
+            signUp, signIn, signInWithMagicLink, signInWithGoogle, sendPasswordReset, updatePassword, finishRecovery, signOut,
+        }}>
             {children}
         </AuthContext.Provider>
     );
