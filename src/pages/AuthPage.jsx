@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleAlert, MailCheck } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { resetEmailError } from "../utils/authLinks";
@@ -34,6 +34,8 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(linkError);
   const [success, setSuccess] = useState("");
+
+  useEffect(() => { if (linkError) setError(linkError); }, [linkError]);
 
   const reset = () => { setError(""); setSuccess(""); };
 

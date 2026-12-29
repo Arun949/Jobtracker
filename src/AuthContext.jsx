@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
-import { readAuthLink } from "./utils/authLinks";
+import { codeError, readAuthLink } from "./utils/authLinks";
 
 // Read before Supabase tidies the address. Only the tab that opened the link acts on it.
 const emailLink = readAuthLink(window.location.hash);
+let codeCheck = null; // a code works once, so it is only ever sent once
+
+const tidyAddress = () => window.history.replaceState(null, "", window.location.pathname + window.location.search);
 
 const AuthContext = createContext(null);
 
@@ -42,15 +45,26 @@ export function AuthProvider({ children }) {
                 if (currentUser) setLinkError("");
                 if (event === "SIGNED_OUT") setRecovering(false);
                 // A dead link leaves its error in the address; drop it so a reload starts clean
-                if (event === "INITIAL_SESSION" && emailLink.error)
-                    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+                if (event === "INITIAL_SESSION" && emailLink.error) tidyAddress();
                 // Show board immediately — don't wait for profile fetch.
                 // After a reset link, PASSWORD_RECOVERY follows at once: wait, so the board doesn't flash by.
-                if (!(event === "INITIAL_SESSION" && session && emailLink.recovery)) setLoading(false);
+                // A code from a link is still being checked at this point: wait for that too.
+                if (!(event === "INITIAL_SESSION" && (emailLink.code || (session && emailLink.recovery)))) setLoading(false);
                 // Load admin flag in background (no await)
                 fetchProfile(currentUser);
             }
         );
+
+        // Opened one of JobTrack's own email links: swap its code for a session.
+        // On success, PASSWORD_RECOVERY or SIGNED_IN arrives above.
+        if (emailLink.code) {
+            codeCheck ??= supabase.auth.verifyOtp(emailLink.code).catch((error) => ({ error }));
+            tidyAddress();
+            codeCheck.then(({ error }) => {
+                if (error) setLinkError(codeError(error));
+                setLoading(false);
+            });
+        }
 
         // Safety timeout — if Supabase never responds, stop spinning after 5s
         const timeout = setTimeout(() => setLoading(false), 5000);
