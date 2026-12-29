@@ -100,3 +100,29 @@ Google allows fewer than 100 people to connect Gmail while the app is unverified
 | Password | the key from step 2 |
 
 4. In **Authentication → URL Configuration**, check that the Site URL is `https://jobtrack.arunkumaraluru.dev`.
+
+### Email wording
+
+In **Authentication → Emails → Templates**, replace the two emails below. They say who sent them and why, and link straight to JobTrack. Supabase's own versions are vague and link to `supabase.co`, which Gmail can mark as dangerous.
+
+**Reset password.** Subject: `Choose a new JobTrack password`
+
+```html
+<p>Hello,</p>
+<p>You asked to choose a new password for your JobTrack account ({{ .Email }}).</p>
+<p><a href="https://jobtrack.arunkumaraluru.dev/#token_hash={{ .TokenHash }}&type=recovery">Choose a new password on jobtrack.arunkumaraluru.dev</a></p>
+<p>The link works once and expires soon. If you didn't ask for this, ignore this email: your password stays the same.</p>
+<p>JobTrack is a job application tracker made by Arunkumar Aluru.<br>https://arunkumaraluru.dev</p>
+```
+
+**Magic link.** Subject: `Your JobTrack sign-in link`
+
+```html
+<p>Hello,</p>
+<p>You asked for a link to sign in to JobTrack as {{ .Email }}.</p>
+<p><a href="https://jobtrack.arunkumaraluru.dev/#token_hash={{ .TokenHash }}&type=email">Sign in on jobtrack.arunkumaraluru.dev</a></p>
+<p>The link works once and expires soon. If you didn't ask for this, ignore this email.</p>
+<p>JobTrack is a job application tracker made by Arunkumar Aluru.<br>https://arunkumaraluru.dev</p>
+```
+
+Publish the website before changing these: older versions of JobTrack don't understand the new links.
