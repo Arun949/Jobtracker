@@ -81,3 +81,22 @@ Google allows fewer than 100 people to connect Gmail while the app is unverified
 | Google shows `redirect_uri_mismatch` | The redirect URI in step 1 must match exactly |
 | Gmail access has expired | Click **Connect Gmail** again |
 | Claude refused the request | Add credit, or raise the spend limit, in the Claude Console |
+
+## Password reset emails
+
+"Forgot your password?" and "Email me a sign-in link" need a real email service. Supabase's built-in one only delivers to members of your Supabase organisation, so friends never get those emails.
+
+1. Create a free account at [resend.com](https://resend.com). Under **Domains**, add `arunkumaraluru.dev` and copy the DNS records it shows into your domain's DNS settings. Wait until it says **Verified**.
+2. Under **API Keys**, create a key with **Sending access** only.
+3. In Supabase, open **Authentication → Emails → SMTP Settings**, turn on custom SMTP and fill in:
+
+| Field | Value |
+|---|---|
+| Sender email | `jobtrack@arunkumaraluru.dev` |
+| Sender name | `JobTrack` |
+| Host | `smtp.resend.com` |
+| Port | `465` |
+| Username | `resend` |
+| Password | the key from step 2 |
+
+4. In **Authentication → URL Configuration**, check that the Site URL is `https://jobtrack.arunkumaraluru.dev`.
