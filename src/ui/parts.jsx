@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
-import { CircleAlert, CircleCheck, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Eye, EyeOff, X } from "lucide-react";
 import { firstLetter } from "../utils/links";
 import { domainFromLinks, findDomains, knownDomains, logoUrl } from "../utils/logos";
 
@@ -45,6 +45,19 @@ export function CompanyLogo({ name, links = [], size }) {
             {/* Google answers with a tiny globe when a website has no icon */}
             <img key={site} src={logoUrl(site)} alt="" loading="lazy" draggable={false} referrerPolicy="no-referrer"
                 onLoad={e => { if (e.currentTarget.naturalWidth <= 16) next(); }} onError={next} />
+        </span>
+    );
+}
+
+/* A hidden text box with an eye button to check what was typed. `label` names the box for screen readers. */
+export function SecretInput({ label, ...rest }) {
+    const [shown, setShown] = useState(false);
+    const Icon = shown ? EyeOff : Eye;
+    const action = `${shown ? "Hide" : "Show"} ${label}`;
+    return (
+        <span className="secret">
+            <input {...rest} className="input" type={shown ? "text" : "password"} aria-label={label} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            <button type="button" className="icon-btn" aria-label={action} title={action} onClick={() => setShown(s => !s)}><Icon size={17} /></button>
         </span>
     );
 }

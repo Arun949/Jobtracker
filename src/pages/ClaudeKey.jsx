@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SecretInput } from "../ui/parts";
 
 /* ── The Claude key that reads this person's emails ──
    `onChange` reloads the page's status and shows what happened: this panel moves once a key is added. */
@@ -37,7 +38,7 @@ export default function ClaudeKeyPanel({ status, busy, callAgent, onChange }) {
                         <li>Paste the key here. JobTrack stores it encrypted and never shows it again.</li>
                     </ol>
                     <form className="row wrap" onSubmit={save}>
-                        <div className="grow"><input className="input" type="password" required aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" spellCheck={false} value={key} onChange={e => setKey(e.target.value)} /></div>
+                        <div className="grow" style={{ minWidth: 220 }}><SecretInput label="Claude API key" required placeholder="sk-ant-…" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} /></div>
                         <button className="btn primary" disabled={off || !key.trim()}>{working ? "Checking…" : "Save key"}</button>
                         {editing && <button type="button" className="btn" disabled={off} onClick={() => { setEditing(false); setKey(""); setMessage(null); }}>Cancel</button>}
                     </form>

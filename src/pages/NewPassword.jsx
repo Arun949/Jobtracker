@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useAuth } from "../AuthContext";
-import { BrandMark } from "../ui/parts";
+import { BrandMark, SecretInput } from "../ui/parts";
 
 /* Shown after someone opens the reset link from their email */
 export default function NewPassword() {
@@ -45,10 +45,10 @@ export default function NewPassword() {
               {/* Lets password managers save the new password against the right account */}
               <input type="email" value={user.email} autoComplete="username" readOnly hidden />
               <label className="field"><span className="label">New password</span>
-                <input className="input" type="password" required minLength={6} placeholder="At least 6 characters" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
+                <SecretInput label="New password" required minLength={6} placeholder="At least 6 characters" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
               </label>
               <label className="field"><span className="label">New password again</span>
-                <input className="input" type="password" required minLength={6} value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" />
+                <SecretInput label="New password again" required minLength={6} value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" />
               </label>
               <button className="btn primary" type="submit" disabled={loading}>{loading ? "Please wait…" : "Save new password"}</button>
               <button type="button" className="btn quiet" onClick={signOut} disabled={loading}>Cancel and sign out</button>

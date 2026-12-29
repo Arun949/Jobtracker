@@ -135,6 +135,10 @@ svg { flex-shrink: 0; }
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 14px;
   transition: border-color .12s, box-shadow .12s;
 }
+.secret { position: relative; display: block; }
+.secret .input { padding-right: 48px; }
+.secret .icon-btn { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); }
+.secret .input::-ms-reveal { display: none; } /* Edge adds an eye of its own */
 .input::placeholder { color: var(--text-3); }
 .input:hover:not(:focus) { border-color: var(--text-3); }
 .input:focus { outline: none; border-color: var(--sky); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sky) 25%, transparent); }
