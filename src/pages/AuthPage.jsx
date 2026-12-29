@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CircleAlert, MailCheck } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { resetEmailError } from "../utils/authLinks";
-import { BrandMark, Dot, statusLabel } from "../ui/parts";
+import { BrandMark, Dot, SecretInput, statusLabel } from "../ui/parts";
 
 /* A small picture of the board, with blank lines where a person's own jobs would be */
 const DEMO = [["saved", [70, 52]], ["applied", [84, 60, 74]], ["interview", [66]], ["offer", [78]]];
@@ -116,7 +116,7 @@ export default function AuthPage() {
               <input className="input" type="email" required placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" />
             </label>
             {!isForgot && <label className="field"><span className="label">Password</span>
-              <input className="input" type="password" required placeholder={isSignIn ? "" : "At least 6 characters"} value={password} onChange={e => setPassword(e.target.value)}
+              <SecretInput label="Password" required placeholder={isSignIn ? "" : "At least 6 characters"} value={password} onChange={e => setPassword(e.target.value)}
                 minLength={6} autoComplete={isSignIn ? "current-password" : "new-password"} />
             </label>}
             <button className="btn primary" type="submit" disabled={loading}>{loading ? "Please wait…" : isSignIn ? "Sign in" : isForgot ? "Email me a reset link" : "Create account"}</button>

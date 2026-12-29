@@ -196,9 +196,23 @@ export default function AgentsPage() {
             const state = crypto.randomUUID();
             const { url } = await callAgent("connect", { state });
             sessionStorage.setItem("jt-gmail-state", state);
-            window.location.assign(url);
+            const google = new URL(url);
+            google.searchParams.set("prompt", "select_account consent"); // always offer the list of Google accounts
+            window.location.assign(google);
         } catch (e) { fail(e); setBusy(false); }
     };
+
+    /* Pressing Back on Google's page can bring this one back exactly as it was left, button still off */
+    useEffect(() => {
+        const returned = (e) => {
+            if (!e.persisted || !sessionStorage.getItem("jt-gmail-state")) return;
+            sessionStorage.removeItem("jt-gmail-state");
+            setBusy(false);
+            setMessage({ kind: "bad", text: "Gmail isn't connected yet. If Google blocked that account, click Connect Gmail and choose another one. It doesn't have to match your JobTrack email." });
+        };
+        window.addEventListener("pageshow", returned);
+        return () => window.removeEventListener("pageshow", returned);
+    }, []);
 
     const disconnect = async () => {
         setBusy(true); setMessage(null);
