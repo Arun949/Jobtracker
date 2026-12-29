@@ -14,13 +14,13 @@ In [Google Cloud](https://console.cloud.google.com):
 5. Under **Clients**, create a client of type **Web application**. Add this **Authorised redirect URI**, exactly:
 
    ```
-   https://internshiptracker-seven.vercel.app/gmail-callback.html
+   https://jobtrack.arunkumaraluru.dev/gmail-callback.html
    ```
 
 6. Keep the **Client ID** and **Client secret** open for step 3.
 7. After the site with `about.html` and `privacy.html` is live, open **Branding** and fill in:
-   - Application home page: `https://internshiptracker-seven.vercel.app/about.html`
-   - Privacy policy link: `https://internshiptracker-seven.vercel.app/privacy.html`
+   - Application home page: `https://jobtrack.arunkumaraluru.dev/about.html`
+   - Privacy policy link: `https://jobtrack.arunkumaraluru.dev/privacy.html`
    - Developer contact: your email address
 
    Don't upload a logo, because that starts Google's verification.
@@ -45,11 +45,12 @@ Open the project, then **Edge Functions → Secrets**, and add:
 | `GOOGLE_CLIENT_SECRET` | Client secret from step 1 |
 | `ANTHROPIC_API_KEY` | Key from step 2 |
 
-If the site ever moves to another address, also add `APP_URL` with the new address, and add the new redirect URI in Google.
+`ANTHROPIC_API_KEY` is only used for admins and people you invite. If the site ever moves to another address, also add `APP_URL` with the new address, and add the new redirect URI in Google.
 
 ## 4. Supabase: create the tables
 
-Open **SQL Editor**, paste all of `schema_v9_email_agent.sql` and click **Run**.
+Open **SQL Editor**, paste all of `schema_v9_email_agent.sql` and click **Run**. Then do the same with `schema_v10_claude_keys.sql`.
+Run these before step 5: the server part needs the tables.
 If Supabase shows "Potential issue detected", click **Run query** as well. Running the script twice is harmless.
 
 ## 5. Put the server part online
@@ -64,16 +65,19 @@ npx supabase login
 npx supabase functions deploy email-agent --use-api --project-ref doqcbbkspkmbzmoagawd
 ```
 
-## 6. Invite people
+## 6. Let other people use it
 
-Open JobTrack as an admin, click **🤖 Agents**, and add people by the email they use for JobTrack.
-Admins have access already. Each invited person can have 500 emails read a month.
+Anyone can create an account with an email and password. On the **Email agent** page they add their own Claude API key and connect their own Gmail, so it costs you nothing.
+To pay for someone yourself, open **Email agent** as an admin and add them under **People who use your Claude credit** (500 emails a month each). Admins use your key too.
+
+Google allows fewer than 100 people to connect Gmail while the app is unverified.
 
 ## If something goes wrong
 
 | Message | What to do |
 |---|---|
 | The email agent isn't set up on the server yet | Check steps 3 and 5 |
+| Your Claude API key isn't working any more | That person adds a new key on the Email agent page |
 | Google shows `redirect_uri_mismatch` | The redirect URI in step 1 must match exactly |
 | Gmail access has expired | Click **Connect Gmail** again |
 | Claude refused the request | Add credit, or raise the spend limit, in the Claude Console |
