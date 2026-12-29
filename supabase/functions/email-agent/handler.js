@@ -1,12 +1,13 @@
-/* The agent's requests: status, connect, finish, sync, disconnect.
+/* The agent's requests: status, saveKey, removeKey, connect, finish, sync, disconnect.
    Everything it needs is passed in, so the tests can run it without real accounts. */
 import { authUrl, exchangeCode, findEmails, getAddress, getEmail, GMAIL_SCOPE, GoogleError, refreshAccess, revoke } from "./gmail.js";
-import { readEmail } from "./reader.js";
+import { checkKey, readEmail } from "./reader.js";
 
 const DEFAULT_APP_URL = "https://internshiptracker-seven.vercel.app";
 const BATCH = 8;              // emails per request; the page asks again until none are left
 const MAX_ATTEMPTS = 3;       // give up on an email that keeps failing
 const ADMIN_LIMIT = 1000;     // emails a month for admins, who need no invitation
+const OWN_KEY_LIMIT = 1000;   // emails a month with someone's own key, so a mistake can't run up a big bill
 const DAY = 24 * 60 * 60 * 1000;
 
 /* An error whose message is safe and useful to show to the user. */
@@ -14,7 +15,7 @@ class AgentError extends Error {
     constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 
-/* ── Gmail tokens are stored encrypted, with a key made from the Google client secret ── */
+/* ── Gmail tokens and Claude keys are stored encrypted, with a key made from the Google client secret ── */
 async function tokenKey(secret) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "HKDF", false, ["deriveKey"]);
     return crypto.subtle.deriveKey(
@@ -40,18 +41,21 @@ const ok = async (query) => {
     return data;
 };
 
+/* A Claude key is tied to its owner and its purpose, so it can't be swapped with a Gmail token */
+const keyOwner = (userId) => `claude-key:${userId}`;
+
 /* A problem with the Claude account itself, which would hit every email the same way */
-function accountProblem(err) {
-    if (err?.status === 401 || err?.status === 403) return { code: "claude_key", message: "The Claude API key isn't working. The site owner needs to check it." };
-    if (err?.status === 400 || err?.status === 402) return { code: "claude_credit", message: "Claude refused the request. The site owner should check the credit balance and spend limit." };
+function accountProblem(err, own) {
+    if (err?.status === 401 || err?.status === 403) return { code: "claude_key", message: own ? "Your Claude API key isn't working any more. Add a new one, then sync again." : "The Claude API key isn't working. The site owner needs to check it." };
+    if (err?.status === 400 || err?.status === 402) return { code: "claude_credit", message: own ? "Claude refused the request. Check the credit balance and spend limit in your Claude Console." : "Claude refused the request. The site owner should check the credit balance and spend limit." };
     if (err?.status === 429 || err?.status >= 500) return { code: "busy", message: "Claude is busy right now." };
     return null;
 }
 
-export function createHandler({ env, db, claude, fetch }) {
+export function createHandler({ env, db, claude: sharedClaude, newClaude, fetch }) {
     const origins = (env.APP_URL || DEFAULT_APP_URL).split(",").map(s => s.trim().replace(/\/+$/, ""));
     const google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
-    const ready = Boolean(google.clientId && google.clientSecret && claude);
+    const ready = Boolean(google.clientId && google.clientSecret);
 
     async function signedInUser(req) {
         const token = /^Bearer (.+)$/i.exec(req.headers.get("authorization") || "")?.[1];
@@ -60,18 +64,37 @@ export function createHandler({ env, db, claude, fetch }) {
         return data.user;
     }
 
-    /* Emails a month this person may have read; null = not invited */
-    async function monthlyLimit(userId) {
+    /* Emails a month this person may have read with the site's own Claude key; null = not invited */
+    async function sharedLimit(userId) {
+        if (!sharedClaude) return null;
         const access = await ok(db.from("email_agent_access").select("monthly_limit").eq("user_id", userId).maybeSingle());
         if (access) return access.monthly_limit;
         const profile = await ok(db.from("profiles").select("is_admin").eq("id", userId).maybeSingle());
         return profile?.is_admin ? ADMIN_LIMIT : null;
     }
 
+    /* Which Claude key reads this person's emails: their own if they added one, else the site's if they're invited */
+    async function claudeAccess(userId) {
+        const [own, shared] = await Promise.all([
+            ok(db.from("claude_keys").select("encrypted_key, hint").eq("user_id", userId).maybeSingle()),
+            sharedLimit(userId),
+        ]);
+        return { own, shared: shared !== null, limit: own ? OWN_KEY_LIMIT : shared };
+    }
+    async function claudeFor(userId, { own, shared }) {
+        if (!own) {
+            if (!shared) throw new AgentError(400, "no_key", "Add your Claude API key first.");
+            return sharedClaude;
+        }
+        const key = await decryptToken(google.clientSecret, keyOwner(userId), own.encrypted_key).catch(() => null);
+        if (!key) throw new AgentError(400, "claude_key", "Your Claude API key can't be read any more. Please add it again.");
+        return newClaude(key);
+    }
+
     const connection = (userId) => ok(db.from("gmail_connections").select("*").eq("user_id", userId).maybeSingle());
 
     const actions = {
-        async status({ user, limit }) {
+        async status({ user, access }) {
             const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
             const [conn, seen] = await Promise.all([
                 connection(user.id),
@@ -82,8 +105,28 @@ export function createHandler({ env, db, claude, fetch }) {
                 gmail: conn?.gmail_address || null,
                 needsReconnect: conn?.needs_reconnect || false,
                 lastSyncedAt: conn?.last_synced_at || null,
-                used: seen.count || 0, limit,
+                used: seen.count || 0, limit: access.limit,
+                keyHint: access.own?.hint || null, // the last four characters; the key itself is never sent back
+                shared: access.shared,
             };
+        },
+
+        async saveKey({ user, body }) {
+            const key = String(body.key || "").trim();
+            if (!/^sk-ant-[\w-]{20,300}$/.test(key)) throw new AgentError(400, "bad_key", "That doesn't look like a Claude API key. It starts with sk-ant-.");
+            await checkKey(newClaude(key)).catch(err => {
+                if (err?.status === 401 || err?.status === 403) throw new AgentError(400, "bad_key", "Claude didn't accept that key. Check that you copied all of it and that it's still active.");
+                console.error("Couldn't check a Claude key:", err?.status || "", err?.name);
+                throw new AgentError(502, "busy", "Couldn't check the key with Claude just now. Please try again in a minute.");
+            });
+            const hint = key.slice(-4);
+            await ok(db.from("claude_keys").upsert({ user_id: user.id, encrypted_key: await encryptToken(google.clientSecret, keyOwner(user.id), key), hint, created_at: new Date().toISOString() }));
+            return { keyHint: hint };
+        },
+
+        async removeKey({ user }) {
+            await ok(db.from("claude_keys").delete().eq("user_id", user.id));
+            return {};
         },
 
         async connect({ body, redirectUri }) {
@@ -120,8 +163,10 @@ export function createHandler({ env, db, claude, fetch }) {
             return {};
         },
 
-        async sync({ user, limit }) {
+        async sync({ user, access }) {
             const startedAt = new Date();
+            const { limit } = access;
+            const claude = await claudeFor(user.id, access);
             const conn = await connection(user.id);
             if (!conn) throw new AgentError(400, "not_connected", "Connect Gmail first.");
 
@@ -131,10 +176,10 @@ export function createHandler({ env, db, claude, fetch }) {
             };
             const refreshToken = await decryptToken(google.clientSecret, user.id, conn.refresh_token).catch(() => null);
             if (!refreshToken) throw await mustReconnect();
-            const access = await refreshAccess(fetch, { ...google, refreshToken }).catch(async err => {
+            const granted = await refreshAccess(fetch, { ...google, refreshToken }).catch(async err => {
                 throw err.reason === "invalid_grant" ? await mustReconnect() : err;
             });
-            const token = access.access_token;
+            const token = granted.access_token;
 
             // Look back two extra days, so an email that arrived during the last sync isn't missed.
             const since = conn.last_synced_at ? new Date(new Date(conn.last_synced_at) - 2 * DAY) : null;
@@ -147,7 +192,7 @@ export function createHandler({ env, db, claude, fetch }) {
                     return { id, suggestion: await readEmail(claude, email) };
                 } catch (err) {
                     if (err instanceof GoogleError) return err.status === 404 ? { id, suggestion: null } : { id, attempts, failed: true };
-                    const problem = accountProblem(err);
+                    const problem = accountProblem(err, Boolean(access.own));
                     console.error("Couldn't read an email:", err.status || "", err.name, problem?.code || "");
                     return { id, attempts, failed: true, problem };
                 }
@@ -197,11 +242,9 @@ export function createHandler({ env, db, claude, fetch }) {
             const body = await req.json().catch(() => ({}));
             const action = Object.hasOwn(actions, body.action) ? actions[body.action] : null;
             if (!action) throw new AgentError(400, "bad_request", "Unknown request.");
-            const limit = await monthlyLimit(user.id);
-            // Someone whose access was removed can still disconnect their Gmail.
-            if (limit === null && body.action !== "disconnect") throw new AgentError(403, "not_invited", "The email agent is invite-only.");
-            if (!ready) throw new AgentError(503, "not_set_up", "The email agent isn't set up yet. The Google and Claude keys are still missing.");
-            return reply(200, await action({ user, limit, body, redirectUri: `${origin}/gmail-callback.html` }));
+            if (!ready) throw new AgentError(503, "not_set_up", "The email agent isn't set up yet. The Google keys are still missing.");
+            const access = await claudeAccess(user.id);
+            return reply(200, await action({ user, access, body, redirectUri: `${origin}/gmail-callback.html` }));
         } catch (err) {
             if (err instanceof AgentError) return reply(err.status, { code: err.code, message: err.message });
             console.error("Email agent error:", err.message);

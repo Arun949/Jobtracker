@@ -67,6 +67,9 @@ export function toSuggestion(answer, email) {
     return s.status || s.deadline || s.note ? s : null;
 }
 
+/* Asks about the model, which costs nothing, to see whether a key works. Throws if it doesn't. */
+export const checkKey = (claude) => claude.models.retrieve(MODEL);
+
 export async function readEmail(claude, email) {
     const response = await claude.messages.create({
         model: MODEL,

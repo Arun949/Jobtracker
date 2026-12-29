@@ -413,8 +413,6 @@ body:has(.scrim) { overflow: hidden; }
 .auth-form form { display: grid; gap: 16px; }
 .auth-form .btn { width: 100%; min-height: 44px; font-size: 14.5px; }
 .auth-form .input { min-height: 44px; }
-.or { display: flex; align-items: center; gap: 12px; color: var(--text-3); font-size: 12.5px; }
-.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .auth-side { display: flex; flex-direction: column; justify-content: center; gap: 40px; margin: 12px 12px 12px 0; padding: 48px 0 48px 56px; border-radius: 26px; overflow: hidden; background: linear-gradient(color-mix(in srgb, var(--sky) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px, linear-gradient(90deg, color-mix(in srgb, var(--sky) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px, radial-gradient(70% 60% at 85% 80%, color-mix(in srgb, var(--sky) 34%, transparent), transparent), radial-gradient(60% 50% at 0 0, color-mix(in srgb, var(--sky) 20%, transparent), transparent), var(--bg); }
 .auth-side h2 { font: 400 clamp(38px, 4vw, 58px)/1.08 var(--serif); letter-spacing: -.02em; max-width: 11em; }
 .auth-side h2 em { font-style: normal; color: var(--sky-text); }

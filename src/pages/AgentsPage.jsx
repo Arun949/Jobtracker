@@ -4,6 +4,7 @@ import { supabase } from "../supabaseClient";
 import { useAuth } from "../AuthContext";
 import { COLUMNS, Status } from "../ui/parts";
 import { groupSuggestions, planChange } from "../utils/emailAgent";
+import ClaudeKeyPanel from "./ClaudeKey";
 import { DocumentsPanel, useDocuments } from "./Documents";
 
 /* Ask the server function to do something. Throws an Error with a message fit to show. */
@@ -87,7 +88,7 @@ function ReviewItem({ group, cards, gmail, busy, onAccept, onIgnore }) {
     );
 }
 
-/* ── Admin: who may use the agent ── */
+/* ── Admin: who may use the site's Claude key ── */
 function AccessManager({ userId }) {
     const [people, setPeople] = useState([]);
     const [email, setEmail] = useState("");
@@ -115,15 +116,15 @@ function AccessManager({ userId }) {
             if (person.id === userId) throw new Error("You're an admin, so you already have access.");
             await throwing(supabase.from("email_agent_access").upsert({ user_id: person.id }, { onConflict: "user_id", ignoreDuplicates: true }));
             setEmail("");
-            setMessage({ kind: "good", text: `${person.email} can now use the email agent.` });
+            setMessage({ kind: "good", text: `${person.email} can now use the email agent with your Claude credit.` });
         });
     };
 
     return (
         <section className="panel block">
             <div>
-                <h2>People who can use it</h2>
-                <p className="muted">Their emails are read using your Claude credit, so only add people you know. Google allows fewer than 100.</p>
+                <h2>People who use your Claude credit</h2>
+                <p className="muted">Anyone with an account can use the email agent with their own Claude key. Add someone here only if you want to pay for theirs.</p>
             </div>
             <form className="row wrap" onSubmit={add}>
                 <div className="grow"><input className="input" type="email" required aria-label="Email of a JobTrack user" placeholder="friend@example.com" value={email} onChange={e => setEmail(e.target.value)} /></div>
@@ -186,6 +187,8 @@ export default function AgentsPage() {
         })();
         return () => { active.current = false; };
     }, [userId, loadStatus, loadReview]);
+
+    const keyChanged = async (text) => { await loadStatus(); setMessage({ kind: "good", text }); };
 
     const connect = async () => {
         setBusy(true); setMessage(null);
@@ -267,13 +270,16 @@ export default function AgentsPage() {
 
     const working = busy || progress !== null;
     const connected = status?.gmail && !status.needsReconnect;
+    const hasClaude = Boolean(status?.keyHint || status?.shared);
 
     return (
         <div className="page">
             <div className="page-head">
                 <div className="grow"><h1>Email agent</h1><p>Reads your recruitment emails and suggests updates. Nothing changes on your board until you accept it.</p></div>
-                {connected && <button className="btn primary" disabled={working} onClick={sync}><RefreshCw size={15} />{progress ? "Syncing…" : "Sync"}</button>}
+                {connected && hasClaude && <button className="btn primary" disabled={working} onClick={sync}><RefreshCw size={15} />{progress ? "Syncing…" : "Sync"}</button>}
             </div>
+
+            {status && !hasClaude && <ClaudeKeyPanel status={status} busy={working} callAgent={callAgent} onChange={keyChanged} />}
 
             <section className="panel block">
                 <h2>{connected ? "Gmail" : "Connect your Gmail"}</h2>
@@ -293,15 +299,18 @@ export default function AgentsPage() {
                             <li>JobTrack can view your email but can't send, change or delete it.</li>
                             <li>It searches for job emails from the last 90 days. Their text is sent to Anthropic's Claude to be read.</li>
                             <li>JobTrack keeps the subject, sender and what was found, not the full email. <a href="/privacy.html" target="_blank" rel="noreferrer">Privacy policy</a></li>
-                            <li>Google will say it hasn't verified this app. Choose Advanced, then continue, only if you trust the person who invited you.</li>
+                            <li>Google will say it hasn't verified this app. Choose Advanced, then continue, only if you trust the person who runs JobTrack.</li>
                         </ul>
-                        <div><button className="btn primary" disabled={working} onClick={connect}>Connect Gmail</button></div>
+                        <div className="row wrap">
+                            <button className="btn primary" disabled={working || !hasClaude} onClick={connect}>Connect Gmail</button>
+                            {!hasClaude && <span className="muted small">Add your Claude API key first.</span>}
+                        </div>
                     </>
                 )}
                 {status?.gmail && (
                     <div className="row wrap small">
                         <span className="muted grow" style={{ overflowWrap: "anywhere" }}>
-                            {status.gmail} · {status.lastSyncedAt ? `Last sync ${new Date(status.lastSyncedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "Not synced yet"} · {status.used} of {status.limit} emails this month
+                            {status.gmail} · {status.lastSyncedAt ? `Last sync ${new Date(status.lastSyncedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "Not synced yet"}{status.limit !== null && ` · ${status.used} of ${status.limit} emails this month`}
                         </span>
                         <button className="btn sm" disabled={working} onClick={disconnect}>Disconnect</button>
                     </div>
@@ -335,6 +344,8 @@ export default function AgentsPage() {
             )}
 
             <DocumentsPanel documents={documents} busy={working} />
+
+            {status && hasClaude && <ClaudeKeyPanel status={status} busy={working} callAgent={callAgent} onChange={keyChanged} />}
 
             {isAdmin && <AccessManager userId={userId} />}
         </div>

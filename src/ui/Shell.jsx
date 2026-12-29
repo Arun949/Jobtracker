@@ -15,7 +15,7 @@ function useTheme() {
 }
 
 /* The frame around every page: navigation, account and theme */
-export default function Shell({ view, onNavigate, canUseAgents, children }) {
+export default function Shell({ view, onNavigate, children }) {
     const { user, signOut, isAdmin } = useAuth();
     const [dark, toggleTheme] = useTheme();
     const leave = () => { forgetLogos(); signOut(); };
@@ -26,7 +26,7 @@ export default function Shell({ view, onNavigate, canUseAgents, children }) {
     const pages = [
         { id: "board", icon: SquareKanban, label: "Job tracker" },
         { id: "insights", icon: ChartColumn, label: "Insights" },
-        canUseAgents && { id: "agents", icon: Mail, label: "Email agent" },
+        { id: "agents", icon: Mail, label: "Email agent" },
         isAdmin && { id: "admin", icon: ScrollText, label: "Activity log" },
     ].filter(Boolean);
     const links = pages.map(({ id, icon: Icon, label }) => (
