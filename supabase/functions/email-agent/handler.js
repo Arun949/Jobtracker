@@ -8,6 +8,7 @@ const BATCH = 8;              // emails per request; the page asks again until n
 const MAX_ATTEMPTS = 3;       // give up on an email that keeps failing
 const ADMIN_LIMIT = 1000;     // emails a month for admins, who need no invitation
 const OWN_KEY_LIMIT = 1000;   // emails a month with someone's own key, so a mistake can't run up a big bill
+const LOOK_BACK = 30;         // days searched again on every sync
 const DAY = 24 * 60 * 60 * 1000;
 
 /* An error whose message is safe and useful to show to the user. */
@@ -90,6 +91,10 @@ export function createHandler({ env, db, claude: sharedClaude, newClaude, fetch 
         if (!key) throw new AgentError(400, "claude_key", "Your Claude API key can't be read any more. Please add it again.");
         return newClaude(key);
     }
+
+    /* Companies still expected to answer. Only widens the search, so a problem here doesn't stop a sync. */
+    const openCompanies = (userId) => ok(db.from("internship_cards").select("company").eq("user_id", userId).in("status", ["applied", "interview", "offer"]))
+        .then(cards => cards.map(c => c.company), err => { console.error("Couldn't read the board:", err.message); return []; });
 
     const connection = (userId) => ok(db.from("gmail_connections").select("*").eq("user_id", userId).maybeSingle());
 
@@ -181,9 +186,9 @@ export function createHandler({ env, db, claude: sharedClaude, newClaude, fetch 
             });
             const token = granted.access_token;
 
-            // Look back two extra days, so an email that arrived during the last sync isn't missed.
-            const since = conn.last_synced_at ? new Date(new Date(conn.last_synced_at) - 2 * DAY) : null;
-            const ids = await findEmails(fetch, token, since);
+            // Look back further than the last sync: a job added since may have older emails. Emails already read aren't read again.
+            const since = conn.last_synced_at ? new Date(new Date(conn.last_synced_at) - LOOK_BACK * DAY) : null;
+            const ids = await findEmails(fetch, token, since, await openCompanies(user.id));
             const { claimed, waiting, elsewhere, used } = await ok(db.rpc("claim_emails", { p_user: user.id, p_ids: ids, p_batch: BATCH, p_limit: limit }));
 
             const results = await Promise.all(claimed.map(async ({ id, attempts }) => {

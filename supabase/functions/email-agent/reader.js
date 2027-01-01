@@ -18,7 +18,7 @@ Fields:
   - applied: the application was received or is being reviewed.
   - interview: the person is invited to, or has booked, a conversation with the employer, including a phone screen.
   - offer: a job offer is made.
-  - rejected: the employer will not continue, or the position was filled or cancelled.
+  - rejected: the employer will not continue, or the position was filled or cancelled. This includes polite messages saying it isn't the right fit, timing or location, even alongside praise.
   - none: anything else, such as an online test, a request for documents, or a general update.
 - deadline: the date by which the person must do something, as YYYY-MM-DD. Null if there isn't one. An interview date is not a deadline.
 - note: one short English sentence with the detail worth remembering, such as the interview date and time, or the test to complete. Null for a plain confirmation or rejection.

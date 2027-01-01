@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { companyKey, groupSuggestions, matchCard, planChange, sameRole } from "../src/utils/emailAgent.js";
-import { htmlToText, parseMessage, SEARCH } from "../supabase/functions/email-agent/gmail.js";
+import { companySearches, htmlToText, parseMessage, SEARCH } from "../supabase/functions/email-agent/gmail.js";
 import { readEmail, toSuggestion } from "../supabase/functions/email-agent/reader.js";
 import { decryptToken, encryptToken } from "../supabase/functions/email-agent/handler.js";
 
@@ -148,5 +148,16 @@ test("the Gmail search finds confirmations in English, German and French", () =>
     // Nothing useful in the subject: the text or the sender has to be enough.
     assert.ok(searchFinds({ subject: "Merci Arunkumar", text: "Nous avons bien reçu ta candidature et l'étudions." }));
     assert.ok(searchFinds({ subject: "Merci", from: "Recrutement Galadrim <jobs@example.com>" }));
+    // A polite rejection through a job platform
+    const armature = { subject: "Louis from Armature sent you a message", from: "Louis at Armature via Work at a Startup <x@inbound.ycombinator.com>", text: "we're not the right fit for your timeline. We wish you the best in your search." };
+    assert.ok(searchFinds(armature));
+    assert.ok(searchFinds({ ...armature, from: "Louis" }));
     assert.ok(!searchFinds({ subject: "Votre facture est disponible", from: "EDF", text: "Bonjour" }));
+});
+
+test("company searches are safe to send to Gmail and stay short", () => {
+    assert.deepEqual(companySearches([]), []);
+    const [one] = companySearches(['Ac"me} OR (x', "Acme", "Acme", "S"]);
+    assert.ok(one.includes('{subject:"Ac me OR x" from:"Ac me OR x" subject:"Acme" from:"Acme"}'));
+    assert.equal(companySearches(Array.from({ length: 300 }, (_, i) => `Company ${i}`)).length, 5);
 });
