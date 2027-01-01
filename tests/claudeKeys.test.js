@@ -8,7 +8,7 @@ const b64 = (s) => Buffer.from(s).toString("base64url");
 /* A tiny stand-in for the database, Google and Claude. Users sign in with their id as the token. */
 function setup({ admins = [], invited = [], claudeError = {}, shared = true } = {}) {
     const tables = {
-        claude_keys: [], gmail_connections: [], email_agent_seen: [], email_suggestions: [],
+        claude_keys: [], gmail_connections: [], email_agent_seen: [], email_suggestions: [], internship_cards: [],
         profiles: ["ann", "bob", "boss"].map(id => ({ id, is_admin: admins.includes(id) })),
         email_agent_access: invited.map(user_id => ({ user_id, monthly_limit: 500 })),
     };
@@ -48,17 +48,18 @@ function setup({ admins = [], invited = [], claudeError = {}, shared = true } = 
             return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ about_application: true, company: "SAP", status: "applied" }) }] };
         } },
     });
-    const google = async (url) => Response.json(
+    const searches = []; // what Gmail was asked for
+    const google = async (url) => (url.includes("/messages?") && searches.push(new URL(url).searchParams.get("q")), Response.json(
         url.includes("/token") ? { access_token: "a", refresh_token: "r", scope: "https://www.googleapis.com/auth/gmail.readonly" }
             : url.includes("/profile") ? { emailAddress: "me@gmail.com" }
             : url.includes("/messages?") ? { messages: [{ id: "m1" }] }
-            : { id: "m1", internalDate: "1797000000000", payload: { mimeType: "text/plain", headers: [], body: { data: b64("Thank you for applying") } } });
+            : { id: "m1", internalDate: "1797000000000", payload: { mimeType: "text/plain", headers: [], body: { data: b64("Thank you for applying") } } }));
     const handle = createHandler({ env: { APP_URL: SITE, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" }, db, claude: shared ? fake("site") : null, newClaude: fake, fetch: google });
     const ask = async (user, action, extra) => {
         const res = await handle(new Request("https://fn.example", { method: "POST", headers: { origin: SITE, authorization: `Bearer ${user}` }, body: JSON.stringify({ action, ...extra }) }));
         return { status: res.status, ...(await res.json()) };
     };
-    return { ask, tables, used };
+    return { ask, tables, used, searches };
 }
 
 test("a new person adds their own key, and only that key reads their emails", async () => {
@@ -132,4 +133,24 @@ test("problems with someone's own key are theirs to fix", async () => {
 
 test("signed-out visitors get nothing", async () => {
     assert.equal((await setup().ask("stranger", "saveKey", { key: KEY })).status, 401);
+});
+
+test("a sync also looks for companies on this person's board, and emails from the last month", async () => {
+    const { ask, tables, used, searches } = setup({ admins: ["boss"] });
+    tables.internship_cards.push(
+        { user_id: "boss", company: "Armature", status: "applied" },
+        { user_id: "boss", company: "Closed Ltd", status: "rejected" },
+        { user_id: "ann", company: "Private GmbH", status: "applied" });
+    await ask("boss", "finish", { code: "c" });
+    assert.equal((await ask("boss", "sync")).found, 1);
+    const all = searches.join(" ");
+    assert.ok(all.includes('subject:"Armature" from:"Armature"'));
+    assert.ok(!all.includes("Closed") && !all.includes("Private"));
+    assert.equal(used.length, 1); // found by both searches, read once
+
+    const last = new Date(tables.gmail_connections[0].last_synced_at);
+    await ask("boss", "sync");
+    const after = Number(/after:(\d+)/.exec(searches.at(-1))[1]) * 1000;
+    assert.equal(Math.round((last - after) / 864e5), 30);
+    assert.equal(used.length, 1); // not paid for twice
 });

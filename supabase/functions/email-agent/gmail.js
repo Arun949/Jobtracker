@@ -15,9 +15,12 @@ export class GoogleError extends Error {
 
 /* Only emails that look like recruitment are ever opened. English, German and French wording,
    plus the senders used by common hiring systems. Job-alert newsletters are left out. */
-export const SEARCH = [
+const LEAVE_OUT = [
     "-in:sent -in:drafts -in:chats",
     "-from:(jobalerts-noreply@linkedin.com OR jobs-listings@linkedin.com OR alert@indeed.com OR jobalert.indeed.com OR noreply@glassdoor.com)",
+].join(" ");
+export const SEARCH = [
+    LEAVE_OUT,
     "{" + [
         'subject:(application OR applying OR applied OR interview OR assessment OR "coding challenge" OR candidate OR candidacy OR recruiting OR recruitment OR "job offer")',
         "subject:(bewerbung OR vorstellungsgespräch OR bewerbungsgespräch OR absage OR stellenangebot OR werkstudent OR praktikum)",
@@ -25,10 +28,25 @@ export const SEARCH = [
         '"thank you for applying"', '"thank you for your application"', '"your application for"', '"your application to"',
         '"ihre bewerbung"', '"deine bewerbung"',
         '"votre candidature"', '"ta candidature"',
+        // Polite rejections often never say "application"
+        '"thank you for your interest in"', '"not the right fit"', '"best in your search"', '"other candidates"', '"not to move forward"',
+        '"für ihr interesse"', '"für dein interesse"', '"anderen bewerber"',
+        '"suite favorable"', '"retenu votre profil"', '"retenir votre profil"',
         "from:(recrutement OR recruitment OR recruiting)",
-        "from:(greenhouse.io OR greenhouse-mail.io OR lever.co OR ashbyhq.com OR myworkday.com OR smartrecruiters.com OR personio.de OR personio.com OR workable.com OR workablemail.com OR recruitee.com OR teamtailor-mail.com OR successfactors.com OR icims.com OR softgarden.io)",
+        "from:(greenhouse.io OR greenhouse-mail.io OR lever.co OR ashbyhq.com OR myworkday.com OR smartrecruiters.com OR personio.de OR personio.com OR workable.com OR workablemail.com OR recruitee.com OR teamtailor-mail.com OR successfactors.com OR icims.com OR softgarden.io OR inbound.ycombinator.com OR workatastartup.com OR bamboohr.com OR breezy.hr OR jobvite.com OR join.com OR welcomekit.co OR taleez.com OR flatchr.io)",
     ].join(" ") + "}",
 ].join(" ");
+
+/* Searches for emails that name a company the person applied to, whatever the email says.
+   Adverts and social updates are left out, and long lists are split so no search gets too long. */
+export function companySearches(companies) {
+    const names = [...new Set(companies.map(c => String(c || "").replace(/["{}()\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)))].filter(n => n.length > 2).slice(0, 100);
+    const searches = [];
+    for (let i = 0; i < names.length; i += 20) {
+        searches.push(`${LEAVE_OUT} -category:promotions -category:social {${names.slice(i, i + 20).map(n => `subject:"${n}" from:"${n}"`).join(" ")}}`);
+    }
+    return searches;
+}
 
 export function authUrl({ clientId, redirectUri, state }) {
     const q = new URLSearchParams({
@@ -65,13 +83,18 @@ async function gmailGet(fetch, token, path) {
 
 export const getAddress = async (fetch, token) => (await gmailGet(fetch, token, "/profile")).emailAddress;
 
-/* Ids of matching emails, newest first. */
-export async function findEmails(fetch, token, since) {
+/* Ids of matching emails: recruitment emails first, then others from companies they applied to. Newest first in each. */
+export async function findEmails(fetch, token, since, companies = []) {
     const window = since ? `after:${Math.floor(since.getTime() / 1000)}` : "newer_than:90d";
+    const found = await Promise.all([SEARCH, ...companySearches(companies)].map(search => findIds(fetch, token, `${search} ${window}`)));
+    return [...new Set(found.flat())];
+}
+
+async function findIds(fetch, token, search) {
     const ids = [];
     let pageToken = "";
     do {
-        const q = new URLSearchParams({ q: `${SEARCH} ${window}`, maxResults: "500" });
+        const q = new URLSearchParams({ q: search, maxResults: "500" });
         if (pageToken) q.set("pageToken", pageToken);
         const page = await gmailGet(fetch, token, `/messages?${q}`);
         ids.push(...(page.messages || []).map(m => m.id));
